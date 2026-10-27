@@ -109,6 +109,13 @@ test('子流程顺序：拍卖轮到非当前回合玩家时可正常出价', as
   let guard = 0;
   while (!(lastA && lastA.phase === 'buy') && guard++ < 120) {
     const state = lastA;
+    // Both tracked clients submit opportunities asynchronously. A round can
+    // reach another choice before the first eligible city; wait for that
+    // existing flow instead of treating its transient phase as a dead end.
+    if (state.phase === 'opportunity_choose') {
+      await waitFor(() => lastA.phase !== 'opportunity_choose');
+      continue;
+    }
     const cur = state.players[state.turnIndex];
     const sock = cur.name === '甲' ? a : b;
     const act = auto(state);

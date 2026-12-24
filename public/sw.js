@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'global-tycoon-v52-atlas';
+const CACHE = 'global-tycoon-v53-atlas';
 const CORE = [
   './',
   './index.html',
@@ -21,9 +21,9 @@ const CORE = [
   './contextual-rules.js',
   './contextual-rules.js?v=20261026-phone-fit',
   './rules-catalog.js?v=20261026-phone-fit',
-  './style.css?v=atlas52',
+  './style.css?v=atlas53',
   './mobile-orientation.js?v=20261026-phone-fit',
-  './client.js?v=atlas52',
+  './client.js?v=atlas53',
   './socket.io/socket.io.js',
   './assets/board-world-map-v1.webp',
   './assets/atlas-background-v1.webp',

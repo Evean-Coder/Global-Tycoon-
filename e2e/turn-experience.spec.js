@@ -44,3 +44,30 @@ test('invalid targets, explicit skip and unavailable reminder storage keep contr
  await p.evaluate(()=>{window.experienceStorageDescriptor=Object.getOwnPropertyDescriptor(window,'sessionStorage');Object.defineProperty(window,'sessionStorage',{configurable:true,get(){throw new Error('test storage unavailable');}});});await h.fixture(fixture());await p.waitForSelector('#managementModal:not(.hidden)');await closeManagement(p);h.api.emitGame(h.room);await p.waitForTimeout(80);assert.equal(await p.locator('#managementModal').isVisible(),false);await p.locator('#btnManagement').focus();await p.keyboard.press('Enter');await p.waitForSelector('#managementModal:not(.hidden)');await closeManagement(p);await p.evaluate(()=>Object.defineProperty(window,'sessionStorage',window.experienceStorageDescriptor));
  const bounded=await p.evaluate(()=>{const data={historyAvailable:true,incompleteReasons:[],recent:Array.from({length:30},(_,n)=>({id:String(n),kind:'order_started',targetId:'测试',cashOut:1000}))};return [false,true].map(expanded=>TurnExperienceView.review(data,String,expanded).querySelectorAll('li').length);});assert.deepEqual(bounded,[6,24]);assert.equal(await p.locator('#experienceLive').getAttribute('aria-live'),'polite');assert.equal(await p.locator('#experienceLive').getAttribute('aria-atomic'),'true');assert.deepEqual(h.errors,[]);
 });
+
+test('asset sections keep controls aligned and explanations accessible at short and wide sizes',async()=>{
+ const p=h.pages[0];
+ await h.fixture(fixture(true));
+ await closeManagement(p);
+ await p.click('#btnAssets');
+ const assets=p.locator('.experience-assets');
+ await assets.waitFor();
+ for(const [width,height] of [[568,320],[844,390],[1366,768]]){
+  await p.setViewportSize({width,height});
+  const metrics=await assets.evaluate(el=>{
+   const widths=Array.from(el.querySelectorAll('.holdings-tabs button'),b=>b.getBoundingClientRect().width);
+   const controls=Array.from(el.querySelectorAll('button,summary')).filter(b=>b.clientWidth);
+   return {widths,overflow:el.scrollWidth>el.clientWidth+1,clipped:controls.filter(b=>b.scrollWidth>b.clientWidth+1).map(b=>b.textContent),primary:el.querySelectorAll('.asset-actions .primary').length};
+  });
+  assert.equal(metrics.widths.length,2);
+  assert.ok(Math.abs(metrics.widths[0]-metrics.widths[1])<=1);
+  assert.ok(metrics.primary<=1);
+  assert.equal(metrics.overflow,false);
+  assert.deepEqual(metrics.clipped,[]);
+ }
+ for(const note of await assets.locator('.help-note').all()){
+  await note.locator('summary').click();
+  assert.ok(await note.locator('p').first().isVisible());
+ }
+ await closeRead(p);
+});

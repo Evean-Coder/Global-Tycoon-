@@ -1339,3 +1339,123 @@ body.phone-screen .overlay{
   max-width:calc(100vw - var(--phone-modal-left,0px));
   max-height:calc(100dvh - var(--phone-modal-top,0px))
 }
+
+/* 对局窗口的正文、金额与操作组 */
+.overlay .modal{--section-gap:18px;--copy-gap:8px;--inset:14px}
+.overlay .modal :is(h3,h4,h5,p,summary,.hint,.kv,.info){
+  overflow-wrap:anywhere;line-break:strict
+}
+.overlay .modal :is(h4,h5,summary){line-height:1.45}
+.overlay .modal p:not(.hint){line-height:1.6}
+.overlay .modal :is(.hint,.info){line-height:1.6}
+.overlay .modal :is(.row,.btnrow,.mf) button{
+  white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-wrap:balance
+}
+#modalBody .kv{
+  gap:6px 16px;align-items:baseline;line-height:1.5;flex-wrap:wrap
+}
+#modalBody .kv>b{margin-left:auto;text-align:right;max-width:100%;overflow-wrap:anywhere}
+#modalBody :is(.row,.btnrow):has(>button):not(:has(>:not(button))){
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));
+  align-items:stretch;gap:10px;padding:10px 0;margin:0
+}
+#modalBody :is(.row,.btnrow)>button{min-width:0;min-height:44px;height:auto;padding:8px 10px}
+#modalBody :is(.row,.btnrow)>button:only-child{grid-column:1/-1}
+#modalBody :is(.row,.btnrow)>button.textbtn:only-child{
+  border:1px solid #becac1;background:#f3f6ed;color:#175451;border-radius:6px;text-decoration:none
+}
+#modalBody :is(.experience-assets,.bank-content,.experience-review,.card,.receipt,.bank-holdings,.mission-summary,.asset-cities,.selected-opportunities){
+  min-width:0;max-width:100%;overflow-wrap:anywhere
+}
+#modalBody :is(.experience-assets,.bank-content,.experience-review,.card,.receipt){flex:none}
+#modalBody :is(.card,.receipt,.bank-content,.experience-review,.rescue-stock,.bank-stock-card,.ledger-list,.record-economy) > :is(p,h4,h5,button,summary)+:is(p,h4,h5,button,details),
+.overlay :is(.management-city,.support-card,.flight-option,.rules-group,.experience-receipts li)>:is(h4,h5,p,button)+:is(p,button,details){
+  margin-top:var(--copy-gap)
+}
+#modalBody .card:has(>button){padding:var(--inset);background:#fffdf6;border-radius:8px;box-shadow:none}
+#modalBody .card>button:only-of-type{width:100%;min-height:44px}
+#modalBody :is(.card,.experience-review,.bank-content) h4{color:#124e4c;line-height:1.5}
+#modalBody .bank-content :is(.bank-mortgage-heading,.bank-holdings){margin-top:var(--section-gap)}
+#modalBody .bank-stock-card{margin:10px 0;padding:var(--inset)}
+#modalBody .bank-stock-card .kv:last-child{border-bottom:none}
+#modalBody .bank-holdings>.hint{margin-top:8px}
+#modalBody .experience-assets>.net-details{margin:12px 0 0}
+#modalBody :is(.bank-holdings,.asset-cities,.selected-opportunities,.mission-summary){
+  margin:var(--section-gap) 0 0;padding:var(--inset);background:#fffef8;
+  border:1px solid #d9d4be;border-radius:9px;box-shadow:none
+}
+#modalBody :is(.bank-holdings,.asset-cities,.selected-opportunities,.mission-summary)>h4{
+  font-size:16px;line-height:1.4;color:#114d4d;margin:0 0 9px;
+  padding-left:9px;border-left:3px solid #c39444
+}
+#modalBody .empty-note,#modalBody .mission-summary p,#modalBody .route-progress{
+  font-size:14px;line-height:1.6;color:#495e60;margin:0
+}
+#modalBody .help-note{margin-top:10px;border-top:1px solid #e4e1d2}
+#modalBody .help-note summary,#modalBody .selected-opportunities summary{
+  color:#155854;cursor:pointer;font-weight:600;font-size:14px;min-height:44px;align-content:center;padding:8px 0
+}
+#modalBody .help-note p{margin:4px 0 8px;font-size:13px;line-height:1.7}
+#modalBody .help-note:not([open]){margin-bottom:-8px}
+#modalBody .asset-cities .ledger-list{padding:0;max-height:none;overflow:visible}
+#modalBody .bank-holdings .row.holdings-tabs{
+  grid-template-columns:1fr 1fr;gap:4px;background:#edeedf;border-radius:8px;
+  padding:4px;margin:0 0 12px
+}
+#modalBody .holdings-tabs button.secondary{border:0;border-radius:5px;box-shadow:none}
+#modalBody .holdings-tabs button[aria-pressed=false]:not(:hover){background:transparent;color:#395153}
+#modalBody .experience-entry,#modalBody .mission-summary button{
+  display:block;width:100%;min-height:44px;height:auto;margin:12px 0 0;
+  white-space:normal;padding:9px 12px;line-height:1.45
+}
+#modalBody .experience-entry::after,#modalBody .mission-summary button::after{content:'›';float:right;font-size:18px;line-height:1}
+#modalBody .experience-assets .row.asset-actions{
+  border-top:1px solid #cec7ad;margin-top:var(--section-gap);padding:14px 0 12px;
+  grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr))
+}
+#modalBody .asset-actions .secondary:last-child{background:transparent;box-shadow:none;border-color:#c7beaa}
+#modalBody .asset-actions .secondary:last-child:hover{color:#124e4c;background:#e7eee5}
+@media(max-height:500px),(max-width:600px){
+  .overlay .modal{--section-gap:12px;--inset:10px;--copy-gap:6px}
+  #modalBody :is(.row,.btnrow)>button{font-size:13px;padding:6px 8px}
+  #modalBody :is(.bank-holdings,.asset-cities,.selected-opportunities,.mission-summary)>h4{font-size:15px}
+  #modalBody .kv{gap:4px 8px}
+}
+/* 输入和操作分区，窄屏保持顺序 */
+#modalBody .row:has(>#bidAmt){
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(72px,auto) minmax(72px,auto);
+  align-items:stretch;gap:8px
+}
+#modalBody :is(input,select){min-width:0;max-width:100%}
+#modalBody :is(#bidAmt,#transferTarget,#transferCash){min-height:44px;width:100%}
+#modalBody .lrow:has(>button):not(.bank-mortgage-row){
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr));
+  gap:8px;align-items:stretch;padding:10px;margin:8px 0;border:1px solid #dad5c2;
+  border-radius:7px;background:#faf7ed
+}
+#modalBody .lrow:has(>button) > :is(.nm,.info){grid-column:1/-1;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
+#modalBody .lrow:has(>button)>.nm{font-weight:700}
+#modalBody .lrow:has(>button)>button{min-height:44px;height:auto;min-width:0;padding:6px 8px;white-space:normal;overflow-wrap:anywhere}
+#modalBody .lrow:has(>button)>button:only-of-type{grid-column:1/-1}
+#modalBody .asset-cities .lrow:has(>.info){grid-template-columns:repeat(2,minmax(0,1fr))}
+#modalBody .asset-cities .lrow>.nm{grid-column:1}
+#modalBody .asset-cities .lrow>.nm+.info{grid-column:2;text-align:right}
+#modalBody .asset-cities .lrow>.info:last-child{grid-column:1/-1;text-align:left}
+#modalBody .asset-cities .lrow:last-child{margin-bottom:0}
+#modalBody .row:has(>input) input{min-height:44px}
+#modalBody #transferList .trow{flex-wrap:wrap;gap:8px}
+#modalBody #transferList .trow .nm{min-width:min(110px,100%);overflow-wrap:anywhere}
+#modalBody #transferList .stepper button{min-width:44px;min-height:44px}
+@media(max-width:420px){
+  #modalBody .row:has(>#bidAmt){grid-template-columns:1fr 1fr}
+  #modalBody #bidAmt{grid-column:1/-1}
+  #modalBody .experience-assets .row.asset-actions{grid-template-columns:1fr 1fr}
+  #modalBody .asset-actions>button:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media(min-width:680px) and (max-height:500px){
+  #modalBody .card:has(>button:only-of-type),#modalBody .mission-summary{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(135px,25%);column-gap:16px;align-items:center
+  }
+  #modalBody :is(.card,.mission-summary)>:is(h4,p){grid-column:1}
+  #modalBody :is(.card,.mission-summary)>button:only-of-type{grid-column:2;grid-row:1/3;margin:0}
+}

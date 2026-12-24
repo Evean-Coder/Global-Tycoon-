@@ -1714,21 +1714,25 @@ function openAssetOverview(returnToMarket=false) {
   if(meP.assetSummary&&!StockInvestmentView.enabled(game)){const a=meP.assetSummary;body.insertAdjacentHTML('beforeend',kv('地产价值',fmt(a.propertyValue))+kv('股票价值（含待分红）',fmt(a.stockValue))+kv('待结算经营收益',fmt(a.retainedPending))+'<p class="hint">待结算收益计入总资产，派发后才能使用现金；名下持股计入股票价值。</p>');}
   if(meP.netAssetSummary)body.insertAdjacentHTML('beforeend','<details class="net-details"><summary>资产估值与抵押债务</summary>'+netSummaryHTML(meP.netAssetSummary)+'<p class="hint">估值不是可支付现金；'+(quickGame()?'本局按净资产排名，封盘先派息。':'本局沿用原总资产记录规则。')+'</p></details>');
   appendStockHoldings(body,meP);
-  appendSelectedOpportunities(body);
-  if(TurnExperienceView.enabled(game)){const review=document.createElement('button');review.type='button';review.className='secondary experience-entry';review.textContent='最近经营与分红 · 查看投入与结果';review.onclick=()=>openExperienceReview();body.append(review);}
+  const cities=document.createElement('section');
+  cities.className='asset-cities';
+  cities.innerHTML='<h4>城市资产</h4>';
   if (meP.cities.length) {
     const wrap = document.createElement('div');
     wrap.className = 'ledger-list';
     for (const id of meP.cities) wrap.appendChild(ledgerCityRow(meP, id, true));
-    body.appendChild(wrap);
-  } else body.insertAdjacentHTML('beforeend', '<p class="hint">暂无城市资产</p>');
-  body.insertAdjacentHTML('beforeend', '<p class="hint">抵押时机：轮到你行动时可随时抵押（竞拍、交易确认期间除外）；抵押城市数量不限，同一城市不可重复抵押。本人正常回合掷骰前，可在银行或资产详情偿还本金和利息，赎回任意自有抵押城市，无需落到该城市。</p>');
+    cities.appendChild(wrap);
+  } else cities.insertAdjacentHTML('beforeend', '<p class="empty-note">暂无城市资产</p>');
+  cities.insertAdjacentHTML('beforeend', '<details class="help-note"><summary>抵押与赎回规则</summary><p class="hint">抵押时机：轮到你行动时可随时抵押（竞拍、交易确认期间除外）。</p><p class="hint">抵押城市数量不限，同一城市不可重复抵押。本人正常回合掷骰前，可在银行或资产详情偿还本金和利息，赎回任意自有抵押城市，无需落到该城市。</p></details>');
+  body.append(cities);
   if(!stockReady()&&!StockInvestmentView.enabled(game))body.insertAdjacentHTML('beforeend','<p class="hint">股票转让：仅经过起点后，在本人的股票交易窗口内可发起。</p>');
+  appendSelectedOpportunities(body);
+  if(TurnExperienceView.enabled(game)){const review=document.createElement('button');review.type='button';review.className='secondary experience-entry';review.textContent='最近经营与分红 · 查看投入与结果';review.onclick=()=>openExperienceReview();body.append(review);}
   if(game.self?.businessMission){const m=game.self.businessMission;body.insertAdjacentHTML('beforeend','<section class="mission-summary"><h4>经营任务</h4><p>'+escapeHTML(m.active?m.catalog[m.active.type].name+' · 两次经过起点内完成':m.coupon?'持有'+(m.coupon.type==='build'?'建房':'机票')+'奖励券':'暂无进行中的任务')+'</p><button class="secondary" type="button" onclick="openMissions()">查看经营任务</button></section>');}
-  body.insertAdjacentHTML('beforeend', '<div class="row">'+(stockReady()?'<button class="secondary" onclick="clickTransferEntry()">股票转让</button>':'')
+  body.insertAdjacentHTML('beforeend', '<div class="row asset-actions">'+(stockReady()?'<button class="secondary" onclick="clickTransferEntry()">股票转让</button>':'')
     + (stockReady() ? '<button class="primary" onclick="resumeStockView()">继续买卖股票</button>' : '')
     + (fromMarket?'<button class="secondary" onclick="closeModal();openStockMarket()">返回股票市场</button>':'')
-    + '<button class="primary" onclick="closeModal()">关闭</button></div>');
+    + '<button class="secondary" onclick="closeModal()">关闭</button></div>');
 
   if(TurnExperienceView.enabled(game)){if(actualBody.firstElementChild?.classList.contains('experience-assets'))patchDisplayNode(actualBody.firstElementChild,body);else actualBody.replaceChildren(body);}
   openModal('资产总览',{kind:'assets',fromMarket});
@@ -2762,7 +2766,12 @@ function appendInvestmentHoldings(body){
  const historyEnabled=TurnExperienceView.enabled(game)&&body.classList.contains('experience-assets');
  if(historyEnabled){const tabs=document.createElement('div');tabs.className='row holdings-tabs';for(const [history,label]of [[false,'当前持仓'],[true,'已清仓记录']]){const b=document.createElement('button');b.type='button';b.className='secondary';b.dataset.experienceKey='holdings-'+history;b.setAttribute('aria-pressed',String(holdingsHistory===history));b.textContent=label;b.onclick=()=>{holdingsHistory=history;openAssetOverview(modalReadContext?.fromMarket);};tabs.append(b);}section.append(tabs);}
  for(const id of Object.keys(game.stocks)){const f=StockInvestmentView.facts(game,id),history=historyEnabled&&holdingsHistory;if(history?(f.held>0||!Object.keys(game.self.stockInvestment.cities[id].ledger).length):!f.held)continue;count++;const card=document.createElement('article');card.className='bank-stock-card';card.dataset.bankCity=id;card.innerHTML='<h5>'+escapeHTML(id)+' · '+f.held+'股</h5>'+kv('持仓实际支出',fmt(f.paidCost))+kv('银行即时回收 / 净资产估值',fmt(f.exit))+kv('市场参考价值',fmt(f.marketValue))+kv('累计租金股息 / 银行追加',fmt(f.rental)+' / '+fmt(f.bank))+kv('累计机遇奖励',fmt(f.extra))+kv('系统买入 / 玩家买入支出',fmt(f.systemBuyCost)+' / '+fmt(f.playerBuyCost))+kv('银行回收 / 玩家出售净收入',fmt(f.bankSaleNet)+' / '+fmt(f.playerSaleNet))+kv('累计现金净收支',fmt(f.cashNet))+kv('含当前银行估值的总变化（含未卖出估值）',fmt(f.cashNet+f.exit));section.append(card);}
- if(!count)section.insertAdjacentHTML('beforeend','<p>'+(historyEnabled&&holdingsHistory?'暂无已清仓记录。':'当前没有持有股票。')+'</p>');section.insertAdjacentHTML('beforeend','<p class="hint">累计现金净收支含买卖本金，不能单独视为已实现利润；总变化含当前未卖出估值。参考价随经营变化；银行回收受每份来源上限约束。买入即卖出约损失10%；0元受赠可分红但回收为0。协商出售由对方确认，卖方手续费2%。</p>');body.append(section);
+ if(!count)section.insertAdjacentHTML('beforeend','<p class="empty-note">'+(historyEnabled&&holdingsHistory?'暂无已清仓记录。':'当前没有持有股票。')+'</p>');
+ section.insertAdjacentHTML('beforeend','<details class="help-note"><summary>收益计算与交易费用</summary>'
+   +'<p class="hint">累计现金净收支含买卖本金，不能单独视为已实现利润。总变化含当前未卖出估值。</p>'
+   +'<p class="hint">参考价随经营变化，银行回收受每份来源上限约束。买入即卖出约损失10%。0元受赠可分红但回收为0。</p>'
+   +'<p class="hint">协商出售由对方确认，卖方手续费2%。</p></details>');
+ body.append(section);
 }
 function appendInvestmentLiquidation(body,p,targetCash){
  const heading=document.createElement('h4');heading.textContent='出售股票筹资 · 按实际银行回收额';body.append(heading);let count=0;

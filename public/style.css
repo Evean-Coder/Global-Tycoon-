@@ -1171,7 +1171,7 @@ body.game-active #actionBar #managementStatus[data-state=ready]{color:#a6f5ce}
 #managementModal .mh{--emblem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffdb8c' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 10V21H21V10M2 10 4 3H20L22 10ZM9 21V14H15V21'/%3E%3C/svg%3E")}
 body .overlay{background:rgba(3,25,32,.73)}
 body .overlay .modal{
-  background:linear-gradient(130deg,#fffdf6,#f7f1e2);
+  background:linear-gradient(130deg,#fffdf6,#f7f1e2) #fffaf0;
   box-shadow:0 16px 46px #00161e70,0 0 0 3px #ffe6a625
 }
 body .overlay .modal>.mh{
@@ -1248,4 +1248,94 @@ body:not(.compact-game) #pieces .piece::after{
   }
   body:not(.phone-screen) #choiceCards .opportunity-card:nth-child(2)::after{content:"Ⅱ"}
   body:not(.phone-screen) #choiceCards .opportunity-card:nth-child(3)::after{content:"Ⅲ"}
+}
+
+/* 城市模型与玩家徽章 */
+.tower{display:inline-block;width:1.45em;height:1.45em;vertical-align:middle}
+.sq .lvl:has(.tower){padding:0 2px;background:#fff0c7}
+.estate-view{
+  flex:none;display:flex;align-items:center;justify-content:center;gap:16px;
+  border-radius:8px;color:#ffe6aa;background:radial-gradient(ellipse at 30% 80%,#26726a,#0b343f 75%);
+  padding:6px 10px;overflow-wrap:anywhere
+}
+.estate-view .tower{height:84px;width:84px;flex:none;filter:drop-shadow(0 4px 4px #04212988)}
+#pieces .piece .token-sign{position:absolute;inset:2px;background:#fff7cd;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);z-index:1}
+#pieces .piece[data-seat="1"] .token-sign{clip-path:polygon(50% 0,100% 95%,0 95%)}
+#pieces .piece[data-seat="2"] .token-sign{clip-path:polygon(0 0,50% 42%,100% 0,100% 100%,50% 62%,0 100%)}
+#pieces .piece[data-seat="3"] .token-sign{clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)}
+body.compact-game #pieces .piece:not(.piece-group){border-color:#fff4c6;box-shadow:0 0 0 1px #19323c}
+
+/* 动效只占用视觉层，不接收点击 */
+.roll-gem,.cash-flight{position:fixed;pointer-events:none;z-index:45;left:45%;top:40%;translate:-50% -50%}
+.roll-gem{
+  width:clamp(54px,12vmin,96px);aspect-ratio:1;display:grid;place-items:center;
+  color:#fff7cc;font:900 clamp(22px,5vmin,40px) Georgia,serif;text-shadow:0 2px 2px #04212b;
+  clip-path:polygon(50% 0,81% 10%,100% 37%,100% 63%,81% 90%,50% 100%,19% 90%,0 63%,0 37%,19% 10%);
+  background:conic-gradient(from -18deg,#fff3b3 36deg,#e2a44f 36deg 72deg,#ac6a24 72deg 108deg,#eebe60 108deg 144deg,#b9782d 144deg 180deg,#855122 180deg 216deg,#e8ad4b 216deg 252deg,#ffdd81 252deg 288deg,#d69738 288deg 324deg,#ffeaa0 324deg);
+  animation:gem-roll .62s cubic-bezier(.16,.65,.32,1) both
+}
+.roll-gem::before{content:"";position:absolute;inset:15%;background:linear-gradient(135deg,#388780,#092e41 75%);clip-path:inherit;z-index:-1}
+.roll-gem.landed{animation:gem-roll .62s cubic-bezier(.16,.65,.32,1) both,fx-exit .2s 1s forwards}
+@keyframes gem-roll{
+  from{transform:perspective(380px) translate(-65%,-65%) rotateX(320deg) rotateZ(-420deg) scale(.6)}
+  68%{transform:perspective(380px) translateY(14%) rotateX(-20deg) rotateZ(16deg) scale(.94)}
+  85%{transform:perspective(380px) translateY(-10%) rotateX(12deg) rotateZ(-6deg)}
+  to{transform:perspective(380px) rotateX(0) rotateZ(0)}
+}
+.cash-flight{
+  top:29%;background:#0e5147;color:#fff5c1;border:1px solid #f7d17b;
+  font:bold 16px var(--sans);border-radius:22px;padding:7px 14px;
+  box-shadow:0 4px 14px #062c39a1;animation:fx-exit .28s 1.14s forwards;white-space:nowrap
+}
+.cash-flight.outgoing{background:#793828}
+.cash-flight i{
+  position:absolute;top:100%;left:50%;width:16px;height:16px;border-radius:50%;
+  background:linear-gradient(135deg,#fff0ac,#eca72e);border:2px solid #ffdd76;
+  box-shadow:inset 0 0 0 1px #bf7729,0 2px 0 #9d561b;
+  animation:gold-arc .84s ease-in-out both
+}
+.cash-flight.outgoing i{animation-direction:reverse}
+@keyframes gold-arc{
+  from{opacity:0;transform:translate(var(--spread),70px)}
+  40%{opacity:1;transform:translate(var(--spread),22px) rotateY(145deg)}
+  to{opacity:0;transform:translate(0,-5px) rotateY(360deg)}
+}
+@keyframes fx-exit{to{opacity:0}}
+#modalBody .winner-box{
+  position:relative;flex:none;overflow:hidden;padding:14px 10px;border:1px solid #d7ac59;border-radius:10px;
+  background:radial-gradient(ellipse at 50% 0,#216861,#0b3340 78%);color:#fff4ce
+}
+.winner-box .award{display:block;margin:0 auto 6px;width:94px;filter:drop-shadow(0 4px 6px #001d29)}
+#modalBody .winner-box :is(.name,.cap,.total,.stamp){color:#ffdf93;overflow-wrap:anywhere}
+#modalBody .winner-box .name{letter-spacing:2px;font-size:clamp(21px,4vw,30px);margin:4px 0}
+#modalBody .winner-box .cap{letter-spacing:3px}
+#modalBody .winner-box .stamp{font-size:12px;letter-spacing:4px}
+#modalBody .rank tr.r1 td{background:#f8e5b5;color:#65410d}
+@media(prefers-reduced-motion:no-preference){
+  .winner-box .award{animation:award-in .72s cubic-bezier(.18,.84,.31,1.35) both}
+  .winner-box:has(.award)::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 36%,#fff4b53d 48%,transparent 60%);animation:award-light 1.35s .3s both;pointer-events:none}
+}
+@keyframes award-in{from{opacity:0;transform:translateY(16px) scale(.45) rotate(-10deg)}}
+@keyframes award-light{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@media(max-height:500px){
+  .estate-view .tower,.winner-box .award{height:50px;width:60px}
+  #modalBody .winner-box{padding:6px}
+  .cash-flight{font-size:12px;padding:4px 10px}
+}
+@media(prefers-reduced-motion:reduce){.roll-gem,.cash-flight{display:none}}
+body:not(.compact-game) #board .sq.developed{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto auto;
+  align-content:center;justify-items:center;padding:0 1px;overflow:hidden
+}
+#board .developed :is(.nm,.own){grid-column:1/-1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:100%}
+#board .developed .nm{font-size:10px;line-height:12px;padding-left:7px}
+#board .developed .subrow{gap:1px;font-size:9px;line-height:12px}
+#board .developed :is(.mg,.lvl){padding:0 1px}
+#board .developed .sq-amount{font-size:8px;white-space:nowrap}
+#board .developed .tower{height:12px;width:12px}
+#board .developed .own{font-size:9px;line-height:10px}
+/* 横竖屏切换时，在下一帧重新测量可视区域前也不超出屏幕。 */
+body.phone-screen .overlay{
+  max-width:calc(100vw - var(--phone-modal-left,0px));
+  max-height:calc(100dvh - var(--phone-modal-top,0px))
 }

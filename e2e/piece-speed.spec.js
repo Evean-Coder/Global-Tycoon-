@@ -31,3 +31,28 @@ test('half-speed movement preserves queued state, final position and reduced-mot
  const reducedResult=await p.evaluate(()=>({position:lastPos.p0,busy:animBusy,queued:animQueued,timerActive:moveTimer!==null}));assert.deepEqual(reducedResult,{position:18,busy:false,queued:null,timerActive:false});
  fs.writeFileSync(path.join(dir,'measurements.json'),JSON.stringify({browser:'Microsoft Edge headless',previousStepMs:110,currentStepMs:220,result,reducedResult},null,2));assert.deepEqual(h.errors,[]);
 });
+
+test('developed cities, seat markers and cash feedback respect motion preference', async()=>{
+ const p=h.pages[0];
+ await p.emulateMedia({reducedMotion:'reduce'});
+ const s=f.game(2);
+ f.own(s,'p0','上海');
+ s.cities['上海'].houseLevel=4;
+ await h.fixture(s);
+ const city=p.locator('#board .developed').first();
+ await city.waitFor();
+ assert.match(await city.getAttribute('aria-label'),/房屋4级/);
+ assert.equal(await city.locator('.tower').count(),1);
+ assert.equal(await p.locator('#pieces .token-sign').count(),2);
+ const change=()=>p.evaluate(()=>{
+   const next=JSON.parse(JSON.stringify(game));
+   for(const player of next.players)player.cash+=100;
+   /* global cashEffect */
+   cashEffect(next);
+   return document.querySelector('.cash-flight')?.textContent||'';
+ });
+ assert.equal(await change(),'');
+ await p.emulateMedia({reducedMotion:'no-preference'});
+ assert.match(await change(),/现金 \+.*100/);
+ await p.locator('.cash-flight').waitFor({state:'detached'});
+});

@@ -61,7 +61,7 @@ let restoringSession = false;
 let lobbyFeedback = '';
 let transferReturn = null;
 let toastTimer = null;
-let moveTimer = null, diceTimer = null, diceFinishTimer = null;
+let moveTimer = null, diceFinishTimer = null;
 let animationGeneration = 0, quickTimerIv = null, quickTimeAnchor = null;
 let bankContext = null, bankDraft = {}, bankRequest = null, stockRenderKey = null, stockScroll = null, boardLayoutMode = null, modalReadContext=null;
 let compactMapZoom=false;
@@ -159,9 +159,10 @@ function restoreCompactPanels(){
 function openCompactInfo(target){if(!compactBoard())return;for(const id of ['newsBar','side'])$('compactInfoBody').append($(id));showOverlay('compactInfoModal');if(target)window.requestAnimationFrame(()=>$(target)?.scrollIntoView({block:'start'}));}
 
 function stopVisualAnimations() {
+  clearBoardEffects();
   animationGeneration++;
-  clearInterval(moveTimer);clearInterval(diceTimer);clearTimeout(diceFinishTimer);
-  moveTimer=null;diceTimer=null;diceFinishTimer=null;
+  clearInterval(moveTimer);clearTimeout(diceFinishTimer);
+  moveTimer=null;diceFinishTimer=null;
   animBusy=false;diceAnimating=false;animQueued=null;
   $('dice').classList.remove('rolling');
 }
@@ -399,6 +400,17 @@ function renderBoard() {
       + (sub ? '<span class="subrow">' + sub + '</span>' : '')
       + (owner ? '<span class="own">' + escapeHTML(owner) + '</span>' : '');
     if(compactBoard()){div.innerHTML='<span class="num">'+sq.id+'</span><span class="glyph">'+presentation.glyph+'</span><span class="nm">'+escapeHTML(presentation.shortLabel)+'</span>';div.setAttribute('aria-label',sq.id+'号 '+presentation.kindLabel+'：'+presentation.fullLabel+'，持有者 '+presentation.ownerName);}
+    const floors=sq.type==='city'&&game.cities[sq.cityId].houseLevel;
+    if(floors){
+      div.setAttribute('aria-label',div.getAttribute('aria-label')+'，房屋'+floors+'级');
+      if(compactBoard())div.querySelector('.glyph').innerHTML=buildingArt(floors);
+      else {
+        div.classList.add('developed');
+        div.title=div.getAttribute('aria-label');
+        div.querySelector('.nm').textContent=presentation.shortLabel;
+        div.querySelector('.lvl').insertAdjacentHTML('afterbegin',buildingArt(floors));
+      }
+    }
     const prior=oldTiles.get(String(sq.id));
     if(prior){patchDisplayNode(prior,div);oldTiles.delete(String(sq.id));}
     else board.appendChild(div);
@@ -408,6 +420,20 @@ function renderBoard() {
 }
 
 // ---------- 掷骰 / 棋子移动动画 ----------
+// Shared miniature and property portrait. Each additional floor has its own lit windows.
+function buildingArt(level) {
+  const roof=45-level*9;
+  let windows='';
+  for(let i=0;i<level;i++){
+    const y=roof+5+i*9;
+    windows+='<path fill="#ffe8a1" d="M19 '+y+'l4 2v5l-4-2z m7 3 4 2v5l-4-2z M37 '+(y+4)+'l4-2v5l-4 2z m7-3 4-2v5l-4 2z"/>';
+  }
+  return '<svg class="tower" aria-hidden="true" viewBox="0 0 66 66"><path fill="#94612e" d="M3 48l30 13 30-13v4L33 65 3 52z"/><path fill="#edce86" d="M3 48l30-13 30 13-30 13z"/>'
+    +'<path fill="#28807b" d="M15 '+roof+'l18 8v'+level*9+'l-18-8z"/><path fill="#113d4b" d="M51 '+roof+'l-18 8v'+level*9+'l18-8z"/>'
+    +windows+'<path fill="#9ad6bd" stroke="#175361" d="M15 '+roof+'l18-8 18 8-18 8z"/>'
+    +(level===4?'<path fill="#f7bf57" d="M26 9l7-9 7 9-7 4z"/>':'')+'</svg>';
+}
+
 function pieceXY(posId) {
   const sq = $('board').children[posId];
   if (!sq) return { x: 0, y: 0, width: 0, height: 0 };
@@ -434,6 +460,13 @@ function renderPieces() {
     if(compactBoard()&&counts[pos]>=2&&idx!==counts[pos]-1)return;
     const d = document.createElement('span');
     d.className = 'piece';
+    d.dataset.seat=String(p.seat);
+    if(!compactBoard()){
+      const token=document.createElement('i');
+      token.className='token-sign';
+      token.setAttribute('aria-hidden','true');
+      d.append(token);
+    }
     d.style.background = p.color;d.dataset.playerId=p.id;d.setAttribute('aria-label',p.name+'，'+pos+'号地块');
     if(compactBoard()&&counts[pos]>=2){d.classList.add('piece-group');d.textContent=String(counts[pos]);d.setAttribute('aria-label',counts[pos]+'位玩家在'+pos+'号地块，点地块查看');}
     const columns = Math.min(2, counts[pos]);
@@ -474,6 +507,40 @@ function playMoveAnim(movers, done) {
     if (i >= maxLen) { clearInterval(iv);moveTimer=null; done(); }
   }, 220);
 }
+function clearBoardEffects(){
+  document.querySelectorAll('.roll-gem,.cash-flight').forEach(node=>node.remove());
+}
+function boardEffect(kind){
+  const node=document.createElement('div');
+  node.className=kind;
+  node.setAttribute('aria-hidden','true');
+  const map=$('boardMap').getBoundingClientRect();
+  if(map.width){
+    node.style.left=map.left+map.width/2+'px';
+    node.style.top=map.top+map.height*(kind==='cash-flight' ? 0.14 : 0.5)+'px';
+  }
+  $('view-game').append(node);
+  return node;
+}
+function cashEffect(state){
+  if(!game||!state.gameId||game.gameId!==state.gameId||state.phase==='game_over'||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const before=game.players.find(p=>p.id===me.gameId)?.cash;
+  const after=state.players.find(p=>p.id===me.gameId)?.cash;
+  const delta=after-before;
+  if(!Number.isSafeInteger(delta)||!delta)return;
+  document.querySelector('.cash-flight')?.remove();
+  const fx=boardEffect('cash-flight');
+  fx.classList.toggle('outgoing',delta<0);
+  fx.textContent='现金 '+(delta>0?'+':'−')+fmt(Math.abs(delta));
+  for(let i=0;i<5;i++){
+    const coin=document.createElement('i');
+    coin.style.setProperty('--spread',(i-2)*19+'px');
+    coin.style.animationDelay=i*65+'ms';
+    fx.append(coin);
+  }
+  setTimeout(()=>fx.remove(),1450);
+}
+
 function playDiceAnim() {
   const el = $('dice');
   if (!el) return;
@@ -485,13 +552,15 @@ function playDiceAnim() {
   diceAnimating = true;
   el.classList.add('rolling');
   const generation=animationGeneration;
-  const iv = diceTimer = setInterval(() => {
-    el.textContent = '骰子 ' + (1 + Math.floor(Math.random() * 10));
-  }, 90);
+  document.querySelector('.roll-gem')?.remove();
+  const gem=boardEffect('roll-gem');
+  gem.textContent='◆';
+  setTimeout(()=>gem.remove(),2500);
+  el.textContent='掷骰中…';
   diceFinishTimer=setTimeout(() => {
     if(generation!==animationGeneration)return;
-    clearInterval(iv);
-    diceTimer=null;diceFinishTimer=null;
+    el.textContent='骰子 · 待掷';
+    diceFinishTimer=null;
     el.classList.remove('rolling');
     diceAnimating = false;
     if (animQueued) { const st = animQueued; animQueued = null; processState(st); }
@@ -529,6 +598,7 @@ function restoreReading(saved){
 }
 function finishRender(state) {
   const reading=captureReading();
+  cashEffect(state);
   game = state;offlineReceivedAt=window.performance.now();
   awaitingPlayerId = game.phase === 'waiting_roll' ? game.players[game.turnIndex]?.id : (game.pending?.awaiting || game.pending?.targetId || game.pending?.playerId || null);
   if (state.phase !== 'stock') {
@@ -1886,6 +1956,12 @@ socket.on('gameState', (state) => {
     for(const p of state.players)lastPos[p.id]=p.position;
     finishRender(state);return;
   }
+  const gem=document.querySelector('.roll-gem:not(.landed)');
+  if(gem&&meP&&state.events?.some(e=>e.id>lastEventId&&e.text===meP.name+' 掷出 '+state.dice)){
+    gem.textContent=String(state.dice);
+    gem.classList.add('landed');
+    setTimeout(()=>gem.remove(),1200);
+  }
   if (diceAnimating || animBusy) { animQueued = state; return; }
   processState(state);
 });
@@ -1978,6 +2054,10 @@ function startSelectedGame(){
   sendLobbyRequest('startGame',{gameMode:lastRoomState?.gameMode||'normal'});
 }
 function returnToRoom(){closeModal();show('view-room');syncLobbyControls();}
+function awardArt(hasWinner){
+  if(!hasWinner)return '';
+  return '<svg class="award" viewBox="0 0 100 84" aria-hidden="true"><path fill="none" stroke="#e2a746" stroke-width="5" d="M29 15H9Q10 41 36 41M71 15H91Q90 41 64 41"/><path fill="#f5b64c" d="M46 43h8v18l14 7H32l14-7z"/><path fill="#ffdb79" d="M24 8h52Q74 52 50 54Q26 52 24 8"/><path fill="#de903d" d="M66 8h10Q74 52 50 54Q65 43 66 8"/><path fill="#fff3bb" d="M22 5h56v6H22zM30 15h5l4 20-5-4z"/><path fill="#875020" d="M50 16l4 8 9 1-7 7 2 9-8-5-8 5 2-9-7-7 9-1z"/><path fill="#f8cd6b" d="M29 66h42v12H29z"/><path fill="#613b22" d="M33 69h34v6H33z"/></svg>';
+}
 function renderGameOver() {
   if(quickGame()&&game.quickResult){renderQuickGameOver();return;}
   const body = $('modalBody');
@@ -1989,7 +2069,7 @@ function renderGameOver() {
     const cls = i === 0 ? 'r1' : (i === 1 ? 'r2' : (i === 2 ? 'r3' : (p && !p.alive ? 'rb' : '')));
     rows += '<tr class="' + cls + '"><td>' + (i + 1) + '</td><td>' + (p ? escapeHTML(p.name) : '—') + (p && !p.alive ? '（已破产）' : '') + (p?.opportunities?'<small class="public-opportunities">'+p.opportunities.selectedIds.map(id=>game.opportunityCatalog[id].name).join(' · ')+'</small>':'') + '</td><td class="mono">' + (p ? fmt(totalAssetsFor(p)) : '—') + '</td></tr>';
   });
-  body.innerHTML = '<div class="winner-box">'
+  body.innerHTML = '<div class="winner-box">'+awardArt(winner)
     + '<div class="cap">Capital Winner</div>'
     + '<div class="name">' + (winner ? escapeHTML(winner.name) : '—') + '</div>'
     + '<div class="total">最终总资产 ' + (winner ? fmt(totalAssetsFor(winner)) : '—') + '</div>'
@@ -2006,7 +2086,7 @@ function renderGameOver() {
 function renderQuickGameOver(){
   const result=game.quickResult,reason={time_limit:'30分钟到时封盘',normal:'最后存活者获胜',disband:'房主提前解散',idle_timeout:'无人在线，房间清理'}[result.reason]||'对局结束';
   const winners=result.winnerIds.map(id=>escapeHTML(playerById(id)?.name||id)).join('、');
-  $('modalBody').innerHTML='<div class="winner-box"><div class="cap">快速模式 · '+reason+'</div><div class="name">'+(winners||'无存活玩家')+'</div><p>'+(result.winnerIds.length>1?'并列第一 · ':'')+'用时 '+Math.floor(result.elapsedMs/60000)+'分'+Math.floor(result.elapsedMs/1000%60)+'秒</p></div>'
+  $('modalBody').innerHTML='<div class="winner-box">'+awardArt(result.winnerIds.length)+'<div class="cap">快速模式 · '+reason+'</div><div class="name">'+(winners||'无存活玩家')+'</div><p>'+(result.winnerIds.length>1?'并列第一 · ':'')+'用时 '+Math.floor(result.elapsedMs/60000)+'分'+Math.floor(result.elapsedMs/1000%60)+'秒</p></div>'
     +'<table class="rank"><tr><th>名次</th><th>玩家</th><th>最终净资产</th></tr>'+result.ranking.map(p=>'<tr><td>'+p.rank+'</td><td>'+escapeHTML(playerById(p.playerId)?.name||p.playerId)+(p.alive?'':'（已出局）')+'</td><td>'+fmt(p.netAssets)+'</td></tr>').join('')+'</table>'
     +result.ranking.map(p=>'<details class="net-details"><summary>'+escapeHTML(playerById(p.playerId)?.name||p.playerId)+' · 资产与负债明细</summary>'+netSummaryHTML(p.summary)+'</details>').join('')
     +'<details class="net-details"><summary>未成交事项与清算</summary><p>已成立费用及成交保留；未确认事项取消。</p>'+result.cancelled.map(c=>'<p>'+escapeHTML(c.type)+(c.cityId?' · '+escapeHTML(c.cityId):'')+'：已取消</p>').join('')+'<p>已破产城市归银行：'+escapeHTML(result.clearedCityIds.join('、')||'无')+'</p></details>'
@@ -2567,6 +2647,7 @@ function openCityDetail(cityId) {
   const rq=game.self?.quotes.rent[cityId],bq=game.self?.quotes.build[cityId];
   const redeemQ=c.mortgaged?redemptionQuote(cityId):null;
   body.innerHTML = '<div class="card-tag">PROPERTY DETAIL</div>'
+    + (c.houseLevel?'<div class="estate-view">'+buildingArt(c.houseLevel)+'<strong>'+escapeHTML(cityId)+' · '+c.houseLevel+' 级</strong></div>':'')
     + kv('地产名称', (c.country ? c.country + '·' : '') + cityId)
     + kv('地块编号',sq.id)+kv('房产色组',escapeHTML(c.group||'未提供'))
     + kv('地皮价格', fmt(c.price), 'g')

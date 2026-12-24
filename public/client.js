@@ -504,6 +504,7 @@ function playMoveAnim(movers, done) {
     i++;
     for (const st of steps) lastPos[st.id] = st.path[Math.min(i, st.path.length) - 1];
     renderPieces();
+    window.TycoonSound?.play('step');
     if (i >= maxLen) { clearInterval(iv);moveTimer=null; done(); }
   }, 220);
 }
@@ -542,6 +543,7 @@ function cashEffect(state){
 }
 
 function playDiceAnim() {
+  window.TycoonSound?.play('roll');
   const el = $('dice');
   if (!el) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -598,6 +600,7 @@ function restoreReading(saved){
 }
 function finishRender(state) {
   const reading=captureReading();
+  window.TycoonSound?.update(game,state,me.gameId);
   cashEffect(state);
   game = state;offlineReceivedAt=window.performance.now();
   awaitingPlayerId = game.phase === 'waiting_roll' ? game.players[game.turnIndex]?.id : (game.pending?.awaiting || game.pending?.targetId || game.pending?.playerId || null);
@@ -1377,7 +1380,7 @@ function appendLiquidationStocks(body,player,targetCash=0) {
   });
 }
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Tab') return;
+  if (event.key !== 'Tab'||$('soundPanel')?.open) return;
   const overlay=[...document.querySelectorAll('.overlay:not(.hidden)')].filter(el=>!el.inert).sort((a,b)=>Number(window.getComputedStyle(b).zIndex)-Number(window.getComputedStyle(a).zIndex))[0];
   if (!overlay) return;
   const items = [...overlay.querySelectorAll('a[href],summary,button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')]

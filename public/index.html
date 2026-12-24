@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>环球大亨 · 资本博弈</title>
-  <link rel="stylesheet" href="style.css?v=atlas53" />
+  <link rel="stylesheet" href="style.css?v=atlas54" />
   <meta name="theme-color" content="#e9dfc5" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
@@ -15,8 +15,22 @@
       <h1>环球大亨｜资本博弈</h1>
       <span class="sub">GLOBAL TYCOON</span>
     </div>
+    <button id="btnSound" type="button" aria-haspopup="dialog" aria-label="声音设置" title="声音设置">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8m3-11q6 7 0 14"/><path class="silent" d="m16 10 5 5m0-5-5 5"/></svg>
+    </button>
     <button id="btnRules" class="ghost">规则速查</button>
   </header>
+  <dialog id="soundPanel" aria-labelledby="soundTitle">
+    <form method="dialog">
+      <h2 id="soundTitle">声音设置</h2>
+      <label><input type="checkbox" id="musicOn">背景音乐<output for="musicLevel" id="musicValue"></output></label>
+      <input type="range" min="0" max="100" id="musicLevel" aria-label="背景音乐音量">
+      <label><input type="checkbox" id="effectsOn">游戏音效<output for="effectsLevel" id="effectsValue"></output></label>
+      <input type="range" min="0" max="100" id="effectsLevel" aria-label="游戏音效音量">
+      <p id="soundNote" class="hint" role="status"></p>
+      <div><button id="muteAll" class="secondary" type="button">全部静音</button><button class="primary">完成</button></div>
+    </form>
+  </dialog>
   <div id="connectionStatus" class="connection-status" role="status" aria-live="polite">正在连接服务器…首次访问或服务唤醒可能较慢，请稍候。</div>
 
   <!-- 大厅 -->
@@ -271,6 +285,7 @@
   <script src="stock-investment-view.js?v=20261026-phone-fit"></script>
   <script src="turn-experience-view.js?v=20261026-phone-fit"></script>
   <script src="management-economy-view.js?v=20261026-phone-fit"></script>
-  <script src="client.js?v=atlas53"></script>
+  <script src="game-audio.js?v=atlas54"></script>
+  <script src="client.js?v=atlas54"></script>
 </body>
 </html>

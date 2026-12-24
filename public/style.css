@@ -1459,3 +1459,40 @@ body.phone-screen .overlay{
   #modalBody :is(.card,.mission-summary)>:is(h4,p){grid-column:1}
   #modalBody :is(.card,.mission-summary)>button:only-of-type{grid-column:2;grid-row:1/3;margin:0}
 }
+
+/* 声音设置 */
+header #btnSound{
+  display:grid;place-items:center;flex:none;margin-left:auto;margin-right:10px;
+  background:#092e37;color:#ffdf9b;border-color:#bc995c;box-shadow:none;
+  width:44px;height:44px;padding:0
+}
+header #btnSound .silent,header #btnSound.muted-all .waves{display:none}
+header #btnSound.muted-all .silent{display:block}
+body.compact-game header #btnSound{margin:0;height:100%;min-height:0;width:38px}
+body.landscape-game:not(.compact-game) header #btnSound{height:30px;width:36px}
+#soundPanel{
+  margin:auto;width:min(390px,94vw);max-height:94dvh;overflow:auto;
+  border:1px solid #bc995c;border-radius:12px;background:#fffaf0;color:#103f44;
+  box-shadow:0 14px 48px #00171f77
+}
+#soundPanel::backdrop{background:#031920ba}
+#soundPanel form{display:grid;gap:10px;padding:20px}
+#soundPanel h2{font-size:20px;border-bottom:1px solid #d9cba9;padding-bottom:12px}
+#soundPanel label,#soundPanel form>div{display:flex;align-items:center;gap:10px}
+#soundPanel label{cursor:pointer;font-weight:700;font-size:15px;min-height:30px}
+#soundPanel output{margin-left:auto;color:#735125;font-size:14px}
+#soundPanel input{accent-color:#12605a;padding:0;margin:0;min-height:0;box-shadow:none;cursor:pointer}
+#soundPanel input[type=checkbox]{width:20px;height:20px;appearance:auto}
+#soundPanel input[type=range]{width:100%;height:28px;appearance:auto}
+#soundPanel button{flex:1;min-height:44px}
+@media(max-height:380px){
+  #soundPanel form{padding:10px 16px;gap:4px}
+  #soundPanel h2{padding-bottom:4px;font-size:16px}
+  #soundPanel input[type=range]{height:22px}
+}
+@media(max-width:480px){
+  header:has(#btnSound) .brand .sub{display:none}
+  header:has(#btnSound) .brand h1{font-size:15px;letter-spacing:0}
+  header #btnSound{margin-right:4px;width:36px}
+  header #btnRules{padding:0 6px}
+}

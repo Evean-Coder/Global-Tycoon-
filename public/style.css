@@ -1160,3 +1160,92 @@ body.compact-game #compactStatus #managementStatus[data-state=ready]{color:#a6f5
 body.compact-game #compactStatus :is(#quickTimer,#waitBanner){color:#ffdf93}
 body.compact-game #compactStatus #timer{color:#ffbf97;font-weight:700}
 body.game-active #actionBar #managementStatus[data-state=ready]{color:#a6f5ce}
+
+/* 对局窗口图标 */
+.modal>.mh{--emblem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffdb8c' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 2 22 12 12 22 2 12ZM12 8 16 12 12 16 8 12Z'/%3E%3C/svg%3E")}
+#modal:has(.bank-content) .mh{--emblem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffdb8c' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M2 9 12 3 22 9ZM5 12V18M10 12V18M14 12V18M19 12V18M2 21H22'/%3E%3C/svg%3E")}
+#modal:has(.experience-assets) .mh{--emblem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffdb8c' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M20 8V6H4V20H20V16M4 6 16 2 17 6M21 10H14V15H21ZM17 12.5H18'/%3E%3C/svg%3E")}
+#stockModal .mh{--emblem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffdb8c' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 3V21H22M6 15 11 10 14 13 21 5M15 5H21V11'/%3E%3C/svg%3E")}
+#rulesModal .mh{--emblem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffdb8c' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20'/%3E%3C/svg%3E")}
+#choiceModal .mh,#routeModal .mh{--emblem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffdb8c' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 6H7V19H3ZM10 3H14V19H10ZM17 6H21V19H17Z'/%3E%3C/svg%3E")}
+#managementModal .mh{--emblem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffdb8c' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 10V21H21V10M2 10 4 3H20L22 10ZM9 21V14H15V21'/%3E%3C/svg%3E")}
+body .overlay{background:rgba(3,25,32,.73)}
+body .overlay .modal{
+  background:linear-gradient(130deg,#fffdf6,#f7f1e2);
+  box-shadow:0 16px 46px #00161e70,0 0 0 3px #ffe6a625
+}
+body .overlay .modal>.mh{
+  background:linear-gradient(112deg,#0a303c,#135450);
+  border-radius:10px 10px 0 0;box-shadow:inset 0 -2px #d6ae64;
+  color:#fff4d5
+}
+body .overlay .modal>.mh h3{
+  color:#fff5d9;background:var(--emblem) no-repeat left center/1.14em 1.14em;
+  padding-left:1.55em
+}
+body .overlay .modal>.mh .hint{color:#d1e9df}
+body .overlay .mh :is(.textbtn,#stockTimer){color:#ffdf97}
+body .overlay .mh .textbtn:focus-visible{outline-color:#ffdf97}
+body .overlay .modal>.mf{background:#eae4d4;border-radius:0 0 10px 10px}
+body .overlay .modal .secondary:enabled{background:#fffcf3;border-color:#a89e82;color:#13414a;box-shadow:0 2px 3px #45342116}
+body .overlay .modal .secondary:is([aria-pressed=true],:enabled:hover){
+  background:#125652;border-color:#125652;color:#fff9de
+}
+body .overlay .modal :is(.kv,.hint){color:#495655}
+#modalBody :is(.experience-assets,.bank-content)>.card-tag{color:#1d605e}
+#modalBody :is(.experience-assets,.bank-content)>.card-tag+.kv{
+  padding:10px;background:#103e46;color:#fff6df;border-radius:6px;
+  align-items:center;gap:6px;flex-wrap:wrap
+}
+#modalBody .card-tag+.kv b{font-size:1.24em;color:#ffdc91}
+#modalBody :is(.bank-holdings,.bank-mortgage-heading,.mission-summary) h4,
+#modalBody .bank-mortgage-heading{color:#13514f}
+body .modal :is(.net-details,.selected-opportunities,.management-city,.bank-stock-card,.bank-mortgage-row,.record-economy){
+  background:#f2efe2;border-color:#cfc4aa;border-radius:7px
+}
+body .modal :is(.net-details,.record-economy) summary{color:#124f50}
+#rulesBody .rules-topic>summary{color:#154c4c;gap:10px}
+#rulesBody .rules-topic>summary::before{content:"";width:7px;height:7px;border:solid #92692c;border-width:0 2px 2px 0;transform:rotate(-45deg);flex:none}
+#rulesBody .rules-topic[open]>summary::before{transform:rotate(45deg)}
+#rulesBody .rules-topic p{margin-bottom:.6em}
+#rulesBody .rules-topic p b{color:#105451}
+#rulesBody .rules-nav a{background:#e6f0e9;border-color:#acc7bd;color:#144b48}
+#stockList .investment-card{
+  border-radius:8px;background:#fffdf6;border-color:#c7c7b5;
+  box-shadow:inset 3px 0 #42807b
+}
+#stockList .investment-card:focus-within{border-color:#18776b;background:#f4fbf6}
+#stockList .investment-card summary{color:#18605b;font-weight:700}
+#stockList .investment-card .srow button:enabled{background:#155951;color:#fff;border-color:#154a46}
+#stockList .investment-card .srow button:disabled{background:#e8e8de;color:#696e66;opacity:1}
+#stockList .investment-card .srow span{color:#193c40;font-weight:700}
+#stockModal #stockSummary{color:#124742;font-weight:700}
+body .modal .opportunity-card{
+  --trim:#186761;background:linear-gradient(160deg,#fff,#faf3df);
+  border-color:#cabd9f;box-shadow:inset 0 4px var(--trim),0 4px 10px #44331612
+}
+body .modal .opportunity-card:nth-child(2){--trim:#385683}
+body .modal .opportunity-card:nth-child(3){--trim:#8c5326}
+body .modal .opportunity-card .opportunity-direction{background:var(--trim);color:white;border-radius:4px}
+body .modal .opportunity-card h4{color:var(--trim)}
+body:not(.compact-game) #pieces .piece{
+  border-color:#fff2bf;box-shadow:0 0 0 1px #413224,0 3px 4px #14293480
+}
+body:not(.compact-game) #pieces .piece::after{
+  content:"";position:absolute;inset:0;border-radius:50%;
+  background:radial-gradient(circle at 32% 24%,#fff9,transparent 36%,#0001 55%,#0006)
+}
+@media(min-width:960px) and (min-height:600px){
+  body:not(.phone-screen) .overlay .modal>.mh{padding:14px 24px}
+  body:not(.phone-screen) #modal .modal:has(.experience-assets,.bank-content){max-width:560px}
+  body:not(.phone-screen) #stockModal .modal.wide{max-width:1090px}
+  body:not(.phone-screen) #stockModal.stock-investment #stockList{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  body:not(.phone-screen) #stockList .investment-card .stepper{display:flex;flex-flow:row wrap;gap:8px;justify-content:space-between}
+  body:not(.phone-screen) #stockList .investment-card .srow{gap:4px}
+  body:not(.phone-screen) #choiceCards .opportunity-card{position:relative}
+  body:not(.phone-screen) #choiceCards .opportunity-card::after{
+    content:"Ⅰ";position:absolute;top:12px;right:16px;font:24px Georgia,serif;color:var(--trim);opacity:.55
+  }
+  body:not(.phone-screen) #choiceCards .opportunity-card:nth-child(2)::after{content:"Ⅱ"}
+  body:not(.phone-screen) #choiceCards .opportunity-card:nth-child(3)::after{content:"Ⅲ"}
+}

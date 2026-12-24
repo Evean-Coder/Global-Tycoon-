@@ -1152,6 +1152,7 @@ function showOverlay(id) {
   // Restore only when opening; a new window always starts at the first city.
   if(managementOpen&&!['managementModal','rulesModal'].includes(id))$('managementTitle').focus({preventScroll:true});
   orientationController.focus();
+  if(id==='modal'&&opening)$('modalBody').scrollTop=0;
   if(id==='stockModal'&&opening){const position=stockViewMode==='market'?stockMarketScroll:stockScroll;$('stockList').scrollTop=position?.key===stockDisplayKey()?position.top:0;}
 }
 function hideOverlay(id) {

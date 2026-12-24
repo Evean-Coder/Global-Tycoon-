@@ -1197,7 +1197,10 @@ body .overlay .modal :is(.kv,.hint){color:#495655}
   padding:10px;background:#103e46;color:#fff6df;border-radius:6px;
   align-items:center;gap:6px;flex-wrap:wrap
 }
-#modalBody .card-tag+.kv b{font-size:1.24em;color:#ffdc91}
+/* 浅色详情行保留价格和风险色，浅金文字只用于深色资产摘要。 */
+#modalBody .card-tag+.kv b{font-size:1.24em}
+#modalBody .card-tag+.kv b:not(.g,.r){color:#103e46;font-family:var(--sans)}
+#modalBody :is(.experience-assets,.bank-content)>.card-tag+.kv b{color:#ffdc91}
 #modalBody :is(.bank-holdings,.bank-mortgage-heading,.mission-summary) h4,
 #modalBody .bank-mortgage-heading{color:#13514f}
 body .modal :is(.net-details,.selected-opportunities,.management-city,.bank-stock-card,.bank-mortgage-row,.record-economy){

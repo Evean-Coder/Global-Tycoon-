@@ -13,6 +13,13 @@ test('三端强制决定沿原入口，纸色弹窗与回合摘要一致',{timeo
   for(const [width,height]of [[1440,900],[768,1024],[844,390]]){await p.setViewportSize({width,height});const cdp=await h.contexts[0].newCDPSession(p);await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});await cdp.detach();
    // The client schedules viewport layout on the next animation frame.
    await p.evaluate(()=>new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>resolve()))));
+   const colors=await p.locator('#modalBody > .card-tag + .kv b').evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el).color));
+   if(phase==='buy')assert.equal(colors.length,1);
+   for(const color of colors){
+    const [r,g,b]=color.match(/\d+/g).map(Number).map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+    // Conservative lower bound for the light end-to-end paper gradient.
+    assert.ok((0.87+0.05)/(0.2126*r+0.7152*g+0.0722*b+0.05)>=4.5,phase+' '+color);
+   }
    const info=await p.locator('#modal .modal').evaluate(el=>{const r=el.getBoundingClientRect(),style=getComputedStyle(el);return {width:r.width,x:r.x,bg:style.backgroundColor,font:style.fontFamily};});assert.ok(info.x>=0&&info.width<=width,JSON.stringify({phase,width,height,info}));const rgb=info.bg.match(/\d+/g).map(Number);assert.ok(rgb[0]>180&&rgb[0]>=rgb[2],info.bg);assert.equal(/Georgia|Times New Roman/.test(info.font),false);assert.ok(await p.locator('#modalBody button').count()>0);}
   assert.equal(JSON.stringify(h.room.state),before);assert.equal(h.room.actionClock.deadlineMs,deadline);
  }

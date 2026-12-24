@@ -1106,3 +1106,57 @@ body .modal .opportunity-card .card-tag{color:#145855}
   #view-lobby .cover-title span:before,#view-lobby .cover-title span:after{display:none}
   #view-lobby .cover svg{max-height:116px}
 }
+
+/* 对局配色。地块上沿继续使用地区色和产权色。 */
+body.game-active{
+  --ink:#102f39;--sea:#104b50;--paper:#fffaf0;
+  background-image:linear-gradient(125deg,#062933ef,#164c4be6),url("assets/atlas-background-v1.webp");
+  --title:var(--ink);--text:#193641;--muted:#575544
+}
+body.game-active #mapScrollHint{color:#fff0cc!important}
+body.game-active #boardWrap{background:#163e42;border-color:#d3b577}
+body.game-active #boardMap{box-shadow:inset 0 0 42px #0a354658;background-color:#87aba73d;background-blend-mode:multiply}
+body.game-active #board .sq{background:linear-gradient(var(--owner-tint,transparent),var(--owner-tint,transparent)),var(--tile-paper,#fffaf0)}
+#board .sq.t-chance{--tile-paper:#ffe3a5}
+#board .sq.t-airport{--tile-paper:#cdedfa}
+#board .sq.t-rest{--tile-paper:#cdeadd}
+#board .sq.t-jail{--tile-paper:#f6d3c8}
+#board .sq.t-pole{--tile-paper:#dfe6fa}
+#board .sq.t-start{--tile-paper:#ffe6af}
+#board .sq .sq-amount{font-weight:700;color:#594928}
+body.game-active #atlasPanels>:is(#newsBar,#ledger),body.game-active #side .panel{
+  background:var(--paper);border-color:#c2aa76;box-shadow:0 4px 12px #0428343d
+}
+#ledgerBody .ledger-title,#ledgerBody .ledger-total{background:linear-gradient(105deg,#0b3941,#155655);color:#fff9e2}
+#ledgerBody .ledger-title em,#ledgerBody .ledger-total span{color:#e2eddf}
+#ledgerBody .ledger-total strong{color:#ffdd93;font-weight:800}
+#ledgerBody .ledger-summary{background:#f4eddb}
+#ledgerBody .ledger-summary b{color:#11484a}
+body #newsBar .news-title{color:#115553;border-color:#d4b36c}
+#newsBar .news-current{line-height:1.35}
+#newsBar .news-help,#ledgerBody .ledger-open{color:#0c5960;text-underline-offset:3px}
+#sidePlayer .turn-phase{background:#d9eee5;color:#114a40;font-weight:700}
+#side #log>div{line-height:1.45}
+body.game-active #actionBar{background:#092e37;border-color:#ab9161}
+body.game-active #actionBar :is(#turnInfo,#managementStatus){color:#f8f4e4}
+body.game-active #actionBar #dice{color:#ffdc90}
+body.game-active #actionBar #timer{color:#ffb999}
+body.game-active #actionBar button.secondary:enabled{
+  background:linear-gradient(#226163,#15484e);color:#fffaea;border-color:#60918b;box-shadow:inset 0 1px #ffffff20
+}
+body.game-active #actionBar button:disabled{background:#24434b;color:#bdccca;border-color:#496368;opacity:1;box-shadow:none}
+body.game-active #actionBar button:focus-visible{outline-color:#ffdd8b}
+@media(hover:hover){
+  body.game-active #actionBar button.secondary:enabled:hover{background:#296e6b;border-color:#f0ca80}
+}
+@media(min-width:1200px) and (min-height:700px){
+  body:not(.landscape-game) #side .side-ops{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+  body:not(.landscape-game) #side .side-ops button{grid-column:span 2;padding:2px}
+  body:not(.landscape-game) #side .side-ops button.risk{grid-column:span 3;background:#fff1e6;color:#903830;border-color:#c99783}
+}
+body.compact-game #compactStatus :is(#turnInfo,#quickClockBar){color:#fff9e9;font-weight:700}
+body.compact-game #compactStatus #managementStatus{color:#cae6de}
+body.compact-game #compactStatus #managementStatus[data-state=ready]{color:#a6f5ce}
+body.compact-game #compactStatus :is(#quickTimer,#waitBanner){color:#ffdf93}
+body.compact-game #compactStatus #timer{color:#ffbf97;font-weight:700}
+body.game-active #actionBar #managementStatus[data-state=ready]{color:#a6f5ce}

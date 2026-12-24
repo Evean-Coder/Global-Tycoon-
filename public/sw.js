@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'global-tycoon-v48-phone-fit';
+const CACHE = 'global-tycoon-v49-atlas';
 const CORE = [
   './',
   './index.html',
@@ -21,7 +21,7 @@ const CORE = [
   './contextual-rules.js',
   './contextual-rules.js?v=20261026-phone-fit',
   './rules-catalog.js?v=20261026-phone-fit',
-  './style.css?v=20261026-phone-fit',
+  './style.css?v=atlas49',
   './mobile-orientation.js?v=20261026-phone-fit',
   './client.js?v=20261026-phone-fit',
   './socket.io/socket.io.js',

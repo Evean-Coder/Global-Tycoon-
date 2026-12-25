@@ -23,7 +23,11 @@ const { safe } = require('./src/economy');
 const botPolicy = require('./src/botPolicy');
 const botScheduler = require('./src/botScheduler');
 const disconnectPolicy=require('./src/disconnectPolicy');
+const rulesSnapshot=require('./src/rulesSnapshot');
 const BOT_AUTH = Symbol('internal-bot');
+function quickDurationMs(room) {
+  return rulesSnapshot.getV3Rules(room?.state)?.durationMs ?? room?.state?.quick?.durationMs ?? 1800000;
+}
 
 const PORT = process.env.PORT || 3000;
 // 2026-10-05有限对照及投资压力审查通过，仅新局启用；旧局不迁移。
@@ -71,6 +75,9 @@ function makeRoom(hostSocket, name) {
     players: [{ socketId: hostSocket.id, id: 'p0', name, seat: 0, connected: true, token: null }],
     state: null,
     gameMode: 'normal',
+    profileId: null,
+    settingsRevision: 0,
+    clockRevision: 0,
     timers: new Map(),
     hostTimer: null,
     awaiting: null, // {playerId, phase}
@@ -130,9 +137,13 @@ function roomStatePayload(room) {
   return {
     roomCode: room.code,
     hostId: room.hostId,
-    players: room.players.map((p) => ({ id: p.id, name: p.name, seat: p.seat, connected: p.connected, kind:p.kind||'human' })),
+    players: room.players.map((p) => ({ id: p.id, name: p.name, seat: p.seat, connected: p.connected, kind:p.kind||'human', readyRevision: p.readyRevision ?? 0 })),
     started: !!room.state,
     gameMode: room.gameMode || 'normal',
+    profileId: room.profileId || null,
+    settingsRevision: room.settingsRevision || 0,
+    availableProfiles: rulesSnapshot.availableProfiles(process.env, room.code),
+    rulesSummary: room.profileId ? rulesSnapshot.PROFILE_DEFS[room.profileId]?.label : null,
   };
 }
 
@@ -145,7 +156,7 @@ function emitGame(room, newDecision = false) {
   privateReplay.capture(room, room.replayMetadata);
   room.replayMetadata = undefined;
   if (!room.state) return;
-  if (quick.enabled(room.state) && room.state.quick.status !== 'closed' && room.quickClock?.read().elapsedMs >= 1800000) closeQuickGame(room, 'time_limit');
+  if (quick.enabled(room.state) && room.state.quick.status !== 'closed' && room.quickClock?.read().elapsedMs >= quickDurationMs(room)) closeQuickGame(room, 'time_limit');
   if (room.state.phase === 'game_over' && !room.gameRecord) finalizeGame(room, 'normal');
   startTimer(room, newDecision);
   disconnectPolicy.sync(room,runAction,defaultAction);
@@ -206,7 +217,7 @@ function closeQuickGame(room, reason) {
   if (!quick.enabled(room.state)) throw new Error('本局不适用快速封盘');
   if (room.state.quick.status !== 'closed') {
     const time = room.quickClock.read();
-    if (time.elapsedMs >= 1800000) reason = 'time_limit';
+    if (time.elapsedMs >= quickDurationMs(room)) reason = 'time_limit';
     const candidate = globalThis.structuredClone(room.state);
     const result = quick.finalize(candidate, {reason,elapsedMs:time.elapsedMs,endedAt:candidate.quick.startedAt + Math.floor(time.elapsedMs)});
     assertEconomy(candidate); routes.assertRoutes(candidate);
@@ -226,7 +237,10 @@ function installQuickClock(room, clock) {
     if (room.quickClock !== clock || room.state?.gameId !== gameId || room.state.quick.status === 'closed') return;
     try { advanceRouteTime(room); } catch (err) { console.error('[quick-clock]', err); }
     if (room.state.quick.status === 'closed') return;
-    io.to(`room:${room.code}`).emit('quickTimeUpdate', {...clock.read(),quickRevision:quick.REVISION});
+    room.clockRevision = (room.clockRevision || 0) + 1;
+    const v3r = rulesSnapshot.getV3Rules(room.state);
+    const phase = v3r ? rulesSnapshot.phaseAt(v3r, room.state.roundFlow?.index || 1, clock.read().elapsedMs) : null;
+    io.to(`room:${room.code}`).emit('quickTimeUpdate', {...clock.read(),quickRevision:quick.REVISION,clockRevision:room.clockRevision,...(phase?{phase}:{})});
     room.quickHeartbeat = setTimer(heartbeat, 5000);
     room.quickHeartbeat?.unref?.();
   }
@@ -345,7 +359,7 @@ function routeTime(room) {
   return {...t};
 }
 function closeRouteDeadline(room, time) {
-  if (time.mode !== 'quick' || (!time.closed && time.elapsedMs < 1800000)) return false;
+  if (time.mode !== 'quick' || (!time.closed && time.elapsedMs < quickDurationMs(room))) return false;
   room.quickTimeProvider.close(room);
   if (room.state.status !== 'over' || room.state.phase !== 'game_over') throw new Error('快速封盘未完成');
   const cleared = routes.cancelRoutes(room.state, null, 'total_deadline');
@@ -364,10 +378,33 @@ function advanceRouteTime(room) {
   const initialOpened = !hasDisconnectedAlive(room) && logic.safeQuickInitial(candidate, rng);
   const opened = hasDisconnectedAlive(room) || initialOpened ? {changed:false} : routes.tryOpenRouteChoice(candidate,candidate.players[candidate.turnIndex].id,rng,time);
   const warnings = [];
-  if (quick.enabled(candidate)) for (const [minute, remaining] of [[25,5],[28,2]]) {
-    if (time.elapsedMs >= minute*60000 && !candidate.quick.warnings.includes(minute)) {
-      candidate.quick.warnings.push(minute);
-      warnings.push({type:'log',kind:'quick_warning',remainingMinutes:remaining,text:'剩余'+remaining+'分钟，到时按净资产排名'});
+  if (quick.enabled(candidate)) {
+    const v3r = rulesSnapshot.getV3Rules(candidate);
+    if (v3r?.profileId === 'speed_s15') {
+      if (time.elapsedMs >= 840000 && !candidate.quick.warnings.includes(14)) {
+        candidate.quick.warnings.push(14);
+        warnings.push({type:'log',kind:'quick_warning',remainingMinutes:1,text:'最后一分钟！到时按净资产封盘排名'});
+      }
+      if (time.elapsedMs >= 780000 && !candidate.quick.warnings.includes(13)) {
+        candidate.quick.warnings.push(13);
+        warnings.push({type:'log',kind:'quick_warning',remainingMinutes:2,text:'不再开启新的经营路线选择'});
+      }
+      for (const [atMs, mult] of v3r.rentStages || []) {
+        if (atMs > 0 && time.elapsedMs >= atMs) {
+          const key = 'rent_' + mult;
+          if (!candidate.quick.warnings.includes(key)) {
+            candidate.quick.warnings.push(key);
+            warnings.push({type:'log',kind:'rent_stage_change',rentMultiplierPct:mult,text:'租金倍率调整至 ×' + (mult / 100).toFixed(2)});
+          }
+        }
+      }
+    } else {
+      for (const [minute, remaining] of [[25,5],[28,2]]) {
+        if (time.elapsedMs >= minute*60000 && !candidate.quick.warnings.includes(minute)) {
+          candidate.quick.warnings.push(minute);
+          warnings.push({type:'log',kind:'quick_warning',remainingMinutes:remaining,text:'剩余'+remaining+'分钟，到时按净资产排名'});
+        }
+      }
     }
   }
   if (!due.changed && !opened.changed && !initialOpened && !warnings.length) return false;
@@ -391,7 +428,7 @@ function runBotDecision(room,id){
   if(!action){memory.blockedKey=room.state.gameId+'|'+room.actionClock.decisionId+'|'+id+'|'+room.state.actorRevision[id]+(stockInvestment.enabled(room.state)?'|'+room.state.revision:'');room.botMemory.set(id,memory);return;}
   memory.steps++;room.botMemory.set(id,memory);
   const envelope={...action,gameId:view.gameId,actionId:'bot:'+id+':'+view.revision+':'+memory.steps,decisionId:view.decision.decisionId,actorRevision:view.self.actorRevision};
-  const internalSocket={[BOT_AUTH]:id,handshake:{auth:{clientRouteRevision:routes.REVISION,clientQuickRevision:quick.REVISION,stockInvestmentProtocol:2,managementEconomyProtocol:1,turnExperienceProtocol:1}},emit(){}};
+  const internalSocket={[BOT_AUTH]:id,handshake:{auth:{clientRouteRevision:routes.REVISION,clientQuickRevision:quick.REVISION,stockInvestmentProtocol:2,managementEconomyProtocol:1,turnExperienceProtocol:1,rulesProtocol:rulesSnapshot.PROTOCOL_VERSION}},emit(){}};
   const result=runAction(room,internalSocket,envelope);
   if(result.ok){
     memory.failures=0;
@@ -538,8 +575,48 @@ io.on('connection', (socket) => {
     const room = [...rooms.values()].find(r => r.players.some(p => p.connected && p.socketId === socket.id));
     if (!room || room.hostId !== socket.id) return cb?.({ok:false,error:'只有房主能设置模式'});
     if (room.state && room.state.phase !== 'game_over') return cb?.({ok:false,error:'对局中不能修改模式'});
+    if (data?.expectedSettingsRevision !== undefined && data.expectedSettingsRevision !== (room.settingsRevision || 0)) {
+      return cb?.({ok:false,code:'STALE_SETTINGS',error:'房间设置已变更，请刷新后再试'});
+    }
+    if (data?.profileId !== undefined && data.profileId !== null) {
+      if (!rulesSnapshot.isProfileEnabled(data.profileId, process.env, room.code)) {
+        return cb?.({ok:false,code:'PROFILE_UNAVAILABLE',error:'该模式当前未对本房间开放'});
+      }
+      const def = rulesSnapshot.PROFILE_DEFS[data.profileId];
+      if (!def) return cb?.({ok:false,code:'PROFILE_UNAVAILABLE',error:'模式档案无效'});
+      if (data.gameMode && data.gameMode !== def.gameMode) {
+        return cb?.({ok:false,error:'模式与规则档案不一致'});
+      }
+      if (room.profileId !== data.profileId || room.gameMode !== def.gameMode) {
+        room.profileId = data.profileId;
+        room.gameMode = def.gameMode;
+        room.settingsRevision = (room.settingsRevision || 0) + 1;
+        for (const p of room.players) if (p.kind !== 'bot' && p.socketId !== room.hostId) p.readyRevision = -1;
+      }
+      emitRoom(room);
+      return cb?.({ok:true,gameMode:room.gameMode,profileId:room.profileId,settingsRevision:room.settingsRevision});
+    }
     if (!['normal','quick'].includes(data?.gameMode)) return cb?.({ok:false,error:'模式无效'});
-    room.gameMode = data.gameMode; emitRoom(room); cb?.({ok:true,gameMode:room.gameMode});
+    if (room.gameMode !== data.gameMode || room.profileId !== null) {
+      room.gameMode = data.gameMode;
+      room.profileId = null;
+      room.settingsRevision = (room.settingsRevision || 0) + 1;
+      for (const p of room.players) if (p.kind !== 'bot' && p.socketId !== room.hostId) p.readyRevision = -1;
+    }
+    emitRoom(room); cb?.({ok:true,gameMode:room.gameMode,profileId:room.profileId,settingsRevision:room.settingsRevision});
+  }));
+  socket.on('setRoomReady', safeHandler((data, cb) => {
+    const room = [...rooms.values()].find(r => r.players.some(p => p.connected && p.socketId === socket.id));
+    if (!room) return cb?.({ok:false,error:'不在房间内'});
+    if (room.state && room.state.phase !== 'game_over') return cb?.({ok:false,error:'对局已开始'});
+    const player = room.players.find(p => p.socketId === socket.id);
+    if (!player || player.kind === 'bot') return cb?.({ok:false,error:'席位无效'});
+    if (data?.settingsRevision !== (room.settingsRevision || 0)) {
+      return cb?.({ok:false,code:'STALE_SETTINGS',error:'房间模式已变更，请重新确认'});
+    }
+    player.readyRevision = data.ready ? (room.settingsRevision || 0) : -1;
+    emitRoom(room);
+    cb?.({ok:true,readyRevision:player.readyRevision,settingsRevision:room.settingsRevision || 0});
   }));
   socket.on('createRoom', safeHandler((data, cb) => {
     const name = String(data && data.name || '玩家').slice(0, 12);
@@ -638,20 +715,31 @@ io.on('connection', (socket) => {
     if (room.players.length < 2) return cb && cb({ ok: false, error: '至少需要 2 名玩家' });
     if (room.state && room.state.phase !== 'game_over') return cb && cb({ ok: false, error: '对局已开始' });
     const mode = room.gameMode || 'normal';
+    const profileId = room.profileId || null;
     if(data?.gameMode !== undefined && data.gameMode !== mode)return cb && cb({ok:false,error:'模式与房间配置不一致，请核对后开始'});
+    if(data?.profileId !== undefined && data.profileId !== profileId)return cb && cb({ok:false,code:'STALE_SETTINGS',error:'规则档案与房间配置不一致，请核对后开始'});
+    if(data?.settingsRevision !== undefined && data.settingsRevision !== (room.settingsRevision || 0))return cb && cb({ok:false,code:'STALE_SETTINGS',error:'房间设置已变更，请刷新后开始'});
+    if(profileId){
+      if(!rulesSnapshot.isProfileEnabled(profileId, process.env, room.code))return cb && cb({ok:false,code:'PROFILE_UNAVAILABLE',error:'该模式当前未开放'});
+      if(room.players.filter(p=>p.kind!=='bot').some(p=>io.sockets.sockets.get(p.socketId)?.handshake.auth?.rulesProtocol!==rulesSnapshot.PROTOCOL_VERSION))return cb && cb({ok:false,code:'CLIENT_UPDATE_REQUIRED',error:'请所有玩家更新页面后再开始V3规则局'});
+      const rev = room.settingsRevision || 0;
+      if(room.players.filter(p=>p.kind!=='bot'&&p.socketId!==room.hostId).some(p=>p.readyRevision!==rev))return cb && cb({ok:false,code:'NOT_READY',error:'请等待其他玩家确认当前模式准备状态'});
+    }
     if(room.players.filter(p=>p.kind!=='bot').some(p=>!p.connected || io.sockets.sockets.get(p.socketId)?.handshake.auth?.clientRouteRevision !== routes.REVISION))return cb && cb({ok:false,error:'请所有玩家刷新页面并连接后再开始'});
     if(mode==='quick' && room.players.filter(p=>p.kind!=='bot').some(p=>io.sockets.sockets.get(p.socketId)?.handshake.auth?.clientQuickRevision !== quick.REVISION))return cb && cb({ok:false,error:'快速模式需要所有玩家刷新页面后再开始'});
     if(room.players.filter(p=>p.kind!=='bot').some(p=>io.sockets.sockets.get(p.socketId)?.handshake.auth?.stockInvestmentProtocol!==2))return cb&&cb({ok:false,error:'股票规则已升级，请所有玩家更新页面后再开始'});
     if(room.players.filter(p=>p.kind!=='bot').some(p=>io.sockets.sockets.get(p.socketId)?.handshake.auth?.managementEconomyProtocol!==1))return cb&&cb({ok:false,error:'经营规则已升级，请所有玩家更新页面后再开始'});
     if(room.players.filter(p=>p.kind!=='bot').some(p=>io.sockets.sockets.get(p.socketId)?.handshake.auth?.turnExperienceProtocol!==1))return cb&&cb({ok:false,error:'回合体验已升级，请所有玩家更新页面后再开始'});
     const startedAt = Date.now();
-    const candidate = createGameState(room.code, room.players.map(p=>p.name), 2, {...NEW_GAME_ECONOMY,gameMode:mode,...(mode==='quick'?{quickRevision:quick.REVISION,startedAt}:{})});
+    const candidate = createGameState(room.code, room.players.map(p=>p.name), 2, {...NEW_GAME_ECONOMY,gameMode:mode,...(profileId?{profileId}:{}),...(mode==='quick'?{quickRevision:quick.REVISION,startedAt}:{})});
     let clock = null;
     if (mode==='quick') {
-      clock = createQuickClock({...room.quickClockOptions,onAdvance: time => {
+      const v3r = rulesSnapshot.getV3Rules(candidate);
+      const clockOpts = {...room.quickClockOptions,...(v3r?{durationMs:v3r.durationMs,nodes:rulesSnapshot.quickNodesFor(v3r)}:{}),onAdvance: time => {
         if (room.quickClock !== clock || room.state?.gameId !== time.gameId) return;
         try { advanceRouteTime(room); } catch(err) { console.error('[quick-clock]',err); }
-      }});
+      }};
+      clock = createQuickClock(clockOpts);
       clock.start(candidate.gameId,startedAt);
     }
     candidate.startedAt = startedAt;

@@ -30,12 +30,17 @@ function decisionDescriptor(state) {
     index: Number.isSafeInteger(pending.index) ? pending.index : null,
     buyerIndex: Number.isSafeInteger(pending.buyerIndex) ? pending.buyerIndex : null,
   };
+  const v3Rules = require('./rulesSnapshot').getV3Rules(state);
+  const v3Ms = v3Rules ? require('./rulesSnapshot').decisionTimeoutMs(v3Rules, state.phase) : undefined;
+  const seconds = v3Rules
+    ? (v3Ms === null ? null : v3Ms / 1000)
+    : (state.phase === 'self_rescue' ? null : state.quickRevision === 'quick-mode-v1' && state.gameMode === 'quick' ? (state.phase === 'waiting_roll' && require('./managementRules').modern(state) ? 45 : state.phase === 'stock' ? QUICK_STOCK_SECONDS : 20) : MAIN_PHASES.has(state.phase) ? 90 : 60);
   return {
     key: (state.ruleVersion === 2 ? state.gameId+'|'+state.turnId+'|' : '') + state.phase + '|' + actorId + '|' + JSON.stringify(target),
     phase: state.phase,
     actorId,
     targetKey: JSON.stringify(target),
-    seconds: state.phase === 'self_rescue' ? null : state.quickRevision === 'quick-mode-v1' && state.gameMode === 'quick' ? (state.phase === 'waiting_roll' && require('./managementRules').modern(state) ? 45 : state.phase === 'stock' ? QUICK_STOCK_SECONDS : 20) : MAIN_PHASES.has(state.phase) ? 90 : 60,
+    seconds,
   };
 }
 

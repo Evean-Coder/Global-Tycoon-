@@ -42,8 +42,11 @@ function createGameState(roomCode, playerNames, ruleVersion = 2, options = {}) {
   if(active&&require('./managementRules').balanced(options))for(const p of players){Object.assign(p.activeManagement,{lastRemoteBuildLap:null,lastRemoteBuildCityId:null,lastOrderLap:null});p.activeInvestment={lapEpoch:p.opportunities.lapEpoch,bonusPaid:0,sharesByCity:{},receipts:[]};}
   if(ruleVersion===2&&require('./businessMissions').enabled(options))for(const p of players)p.businessMission=require('./businessMissions').initial();
   const routesEnabled = ruleVersion === 2 && options.routeRevision === 'opportunity-routes-v1';
-  if (routesEnabled && !['normal', 'quick'].includes(options.gameMode || 'normal')) throw new Error('对局模式无效');
-  if (options.quickRevision !== undefined && (options.quickRevision !== 'quick-mode-v1' || !routesEnabled || options.gameMode !== 'quick')) throw new Error('快速模式版本无效');
+  const rulesSnapshot = options.profileId ? require('./rulesSnapshot').createRules(options.profileId) : (options.rulesSnapshot ? (require('./rulesSnapshot').validateRules(options.rulesSnapshot), JSON.parse(JSON.stringify(options.rulesSnapshot))) : null);
+  const resolvedGameMode = rulesSnapshot ? rulesSnapshot.gameMode : (options.gameMode || 'normal');
+  if (rulesSnapshot && options.gameMode && options.gameMode !== rulesSnapshot.gameMode) throw new Error('对局模式与规则快照不一致');
+  if (routesEnabled && !['normal', 'quick'].includes(resolvedGameMode)) throw new Error('对局模式无效');
+  if (options.quickRevision !== undefined && (options.quickRevision !== 'quick-mode-v1' || !routesEnabled || resolvedGameMode !== 'quick')) throw new Error('快速模式版本无效');
   if (routesEnabled) for (const p of players) p.opportunities.oneTimeRewards = { H12: null };
   const board = buildBoard();
   const cities = {};
@@ -70,9 +73,10 @@ function createGameState(roomCode, playerNames, ruleVersion = 2, options = {}) {
     ...(active?{activeManagementRevision:options.activeManagementRevision,promotions:[],promotionReceipts:[]}:{}),
     ...(active&&require('./managementRules').balanced(options)?{operatingOrders:[]}:{}),
     ...(support?{propertySupportRevision:options.propertySupportRevision}:{}),
-    ...(options.quickRevision ? {quickRevision: options.quickRevision, quick: {durationMs:1800000,startedAt:options.startedAt ?? Date.now(),status:'running',warnings:[]}} : {}),
+    ...(rulesSnapshot ? { rulesSnapshot } : {}),
+    ...(options.quickRevision ? {quickRevision: options.quickRevision, quick: {durationMs: rulesSnapshot?.durationMs ?? 1800000, startedAt:options.startedAt ?? Date.now(), elapsedMs: 0, status:'running', warnings:[]}} : {}),
     ...(routesEnabled ? {
-      routeRevision: options.routeRevision, gameMode: options.gameMode || 'normal',
+      routeRevision: options.routeRevision, gameMode: resolvedGameMode,
       routeFlow: {
         initialCompletedOrdinal: 0, initialDueOrdinal: 0, quickDueMask: [false, false],
         laterClosed: false, activeChoice: null, rollStartedTurnId: null,

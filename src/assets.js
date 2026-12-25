@@ -2,7 +2,7 @@
 const {cityTotalValue,mortgageValue,safe}=require('./economy');
 function assetSummary(s,id){
  const p=s.players.find(p=>p.id===id);let propertyValue=0,stockValue=0,retainedPending=0;
- for(const c of Object.values(s.cities))if(c.ownerId===id)propertyValue=safe(propertyValue+cityTotalValue(c));
+ for(const c of Object.values(s.cities))if(c.ownerId===id)propertyValue=safe(propertyValue+cityTotalValue(c,s));
  for(const [cid,st]of Object.entries(s.stocks)){
   const held=st.holders[id]||0;
   stockValue=safe(stockValue+(require('./stockInvestment').enabled(s)?held?require('./stockInvestment').exit(s,id,cid,held):0:held*st.price));
@@ -17,7 +17,7 @@ function assetSummary(s,id){
 function netAssetSummary(s,id){
  const a=assetSummary(s,id);let mortgagePrincipal=0,mortgageInterest=0;
  for(const c of Object.values(s.cities))if(c.ownerId===id&&c.mortgaged){
-  mortgagePrincipal=safe(mortgagePrincipal+mortgageValue(c));
+  mortgagePrincipal=safe(mortgagePrincipal+mortgageValue(c,s));
   mortgageInterest=safe(mortgageInterest+(c.mortgageInterest||0));
  }
  return {cash:a.cash,propertyValue:a.propertyValue,airportValue:a.airportValue,stockValue:a.stockValue,retainedPending:a.retainedPending,grossAssets:a.total,mortgagePrincipal,mortgageInterest,netAssets:safe(safe(a.total-mortgagePrincipal)-mortgageInterest)};

@@ -2,13 +2,16 @@
 
 const opp = require('./opportunities');
 const { BY_ID } = require('./gameplayCatalog');
+const rs = require('./rulesSnapshot');
 const REVISION = 'opportunity-routes-v1';
 const MINUTE = 60000;
 const enabled = s => s.ruleVersion === 2 && s.routeRevision === REVISION && !!s.routeFlow;
 const playerFor = (s, id) => s.players.find(p => p.id === id);
 const empty = () => ({ changed: false, events: [] });
+const durationOf = s => rs.getV3Rules(s)?.durationMs ?? s.quick?.durationMs ?? 30 * MINUTE;
+const cutoffOf = s => rs.getV3Rules(s)?.choiceCutoffMs ?? 28 * MINUTE;
 const totalClosed = (s, time) => s.status === 'over' || s.phase === 'game_over' ||
-  (s.gameMode === 'quick' && (!time || time.mode !== 'quick' || time.closed || time.elapsedMs >= 30 * MINUTE));
+  (s.gameMode === 'quick' && (!time || time.mode !== 'quick' || time.closed || time.elapsedMs >= durationOf(s)));
 
 function event(s, id, choice, outcome, extra = {}) {
   const player = playerFor(s, id);
@@ -83,17 +86,24 @@ function cancelRoutes(s, playerIdOrNull, reason) {
 function markQuickDue(s, time) {
   if (!enabled(s) || s.gameMode !== 'quick' || totalClosed(s, time)) return empty();
   if (!Number.isFinite(time.elapsedMs) || time.elapsedMs < 0) throw new Error('服务端时间无效');
-  const f = s.routeFlow, due = time.elapsedMs >= 10 * MINUTE ? 3 : time.elapsedMs >= 5 * MINUTE ? 2 : 1;
+  const rules = rs.getV3Rules(s);
+  const oppMs = rules?.opportunityMs || [0, 5 * MINUTE, 10 * MINUTE];
+  const routeMs = rules?.routeMs || [15 * MINUTE, 22 * MINUTE];
+  const cutoffMs = cutoffOf(s);
+  const f = s.routeFlow;
+  let due = 1;
+  for (let i = 1; i < oppMs.length; i++) if (time.elapsedMs >= oppMs[i]) due = i + 1;
   let changed = due > f.initialDueOrdinal;
   f.initialDueOrdinal = Math.max(f.initialDueOrdinal, due);
-  if (time.elapsedMs >= 28 * MINUTE) {
+  if (time.elapsedMs >= cutoffMs) {
     if (!f.laterClosed) changed = true;
     f.laterClosed = true;
     const cleared = cancelRoutes(s, null, 'later_closed');
     return { changed: changed || cleared.changed, events: cleared.events };
   }
-  for (const [index, minute] of [15, 22].entries()) {
-    if (time.elapsedMs < minute * MINUTE || f.quickDueMask[index]) continue;
+  for (const [index, atMs] of routeMs.entries()) {
+    if (time.elapsedMs < atMs || f.quickDueMask[index]) continue;
+    const minute = Math.round(atMs / MINUTE);
     f.quickDueMask[index] = true; changed = true;
     for (const p of s.players.filter(p => p.alive)) f.players[p.id].pending.push({ opportunityId: s.gameId + ':route:' + p.id + ':minute:' + minute, source: 'minute:' + minute });
   }
@@ -103,7 +113,7 @@ function markQuickDue(s, time) {
 function tryOpenRouteChoice(s, playerId, rng, time) {
   if (!enabled(s) || totalClosed(s, time)) return { ...empty(), opened: false };
   const f = s.routeFlow, p = playerFor(s, playerId), r = f.players[playerId];
-  if (!p?.alive || !r || s.players[s.turnIndex].id !== playerId || s.phase !== 'waiting_roll' || s.pending || f.initialCompletedOrdinal !== 3 || f.activeChoice || (s.opportunityStage && !s.opportunityStage.resolved) || f.rollStartedTurnId === s.turnId || r.lastOpenedTurnId === s.turnId || !r.pending.length || (s.gameMode === 'quick' && (f.laterClosed || time.elapsedMs >= 28 * MINUTE))) return { ...empty(), opened: false };
+  if (!p?.alive || !r || s.players[s.turnIndex].id !== playerId || s.phase !== 'waiting_roll' || s.pending || f.initialCompletedOrdinal !== 3 || f.activeChoice || (s.opportunityStage && !s.opportunityStage.resolved) || f.rollStartedTurnId === s.turnId || r.lastOpenedTurnId === s.turnId || !r.pending.length || (s.gameMode === 'quick' && (f.laterClosed || time.elapsedMs >= cutoffOf(s)))) return { ...empty(), opened: false };
   const candidateIds = opp.candidates(p, rng, p.opportunities.oneTimeRewards.H12 ? ['H12'] : []);
   const c = { ...r.pending[0], playerId, candidateIds, candidateVersion: 1, selectedIdsAtOpen: p.opportunities.selectedIds.slice(), openedTurnId: s.turnId, continuation: { kind: 'waiting_roll' } };
   r.pending.shift(); r.lastOpenedTurnId = s.turnId; f.activeChoice = c;

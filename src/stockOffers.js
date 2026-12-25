@@ -32,7 +32,7 @@ function validate(s,pid,a,time={}){
  return o;
 }
 function recipientUnits(s,o){const source=s.stocks[o.cityId].units,ids=o.units.map(u=>u.unitId).sort((a,b)=>a-b),base=Math.floor(o.cash/ids.length),remainder=o.cash%ids.length;return ids.map((id,i)=>({unitId:id,paidCost:base+(i<remainder?1:0),bankBasis:Math.min(source[id].bankBasis,base+(i<remainder?1:0))}));}
-function recipientExit(s,o){const price=inv.quoteBuy(s,o.cityId);return recipientUnits(s,o).reduce((n,u)=>n+Number(BigInt(Math.min(price,u.bankBasis))*90n/100n),0);}
+function recipientExit(s,o){const price=inv.quoteBuy(s,o.cityId),rate=BigInt(inv.exitRatePct(s,'ordinary'));return recipientUnits(s,o).reduce((n,u)=>n+Number(BigInt(Math.min(price,u.bankBasis))*rate/100n),0);}
 function apply(s,pid,a,time,events){const q=validate(s,pid,a,time);
  if(a.type==='stock_offer_create'){s.stockOffers=s.stockOffers.filter(active).concat(s.stockOffers.filter(o=>!active(o)).slice(-24));const o={...q,offerId:s.gameId+':offer:'+(++s.stockOfferSeq),version:1,status:'pending',recipientExitRecorded:recipientExit(s,q)};s.stockOffers.push(o);s.players.find(p=>p.id===pid).stockTurnQuota={...inv.quota(s,pid),invitationUsed:true};events.push({type:'stock',kind:'stock_offer_created',playerId:pid,offerId:o.offerId,text:s.players.find(p=>p.id===pid).name+' 发起股票报价'});return;}
  if(a.type==='stock_offer_cancel'){end(q,'cancelled','已取消',events);return;}

@@ -2,6 +2,8 @@
 const opp=require('./opportunities');
 const {modern,balanced}=require('./managementRules');
 const {AIRPORTS}=require('./board');
+const rs=require('./rulesSnapshot');
+function rulesOf(s){return s?rs.getV3Rules(s):null;}
 function safe(value){if(!Number.isSafeInteger(value))throw new Error('金额超出有效范围');return value;}
 function rounded(value,numerator,denominator=100){
  if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(numerator)||numerator<0||!Number.isSafeInteger(denominator)||denominator<=0)throw new Error('金额参数无效');
@@ -9,12 +11,13 @@ function rounded(value,numerator,denominator=100){
  return safe(Number((product*2n+divisor)/(divisor*2n)));
 }
 function floorRatio(value,denominator){return safe(Number(BigInt(value)/BigInt(denominator)));}
-function cityTotalValue(c){return safe(c.price+rounded(c.price,60)*c.houseLevel);}
+function buildPct(s){const r=rulesOf(s);return r?r.building.standardPct:60;}
+function buildFee(c,s){return rounded(c.price,buildPct(s));}
+function cityTotalValue(c,s){return safe(c.price+buildFee(c,s)*c.houseLevel);}
 function rentFor(c){return rounded(rounded(c.price,30+30*c.houseLevel),c.houseLevel>=4&&c.price>=15000?110:100);}
-function mortgageValue(c){return rounded(cityTotalValue(c),50);}
-function buildFee(c){return rounded(c.price,60);}
-function costs(c){const out=(c.buildCosts||[]).slice();while(out.length<c.houseLevel)out.push(buildFee(c));return out;}
-function refundFor(c){return rounded(costs(c).at(-1)||buildFee(c),60);}
+function mortgageValue(c,s){const r=rulesOf(s);return rounded(cityTotalValue(c,s),r?r.mortgage.ratePct:50);}
+function costs(c,s){const out=(c.buildCosts||[]).slice();while(out.length<c.houseLevel)out.push(buildFee(c,s));return out;}
+function refundFor(c,s){return rounded(costs(c,s).at(-1)||buildFee(c,s),60);}
 function getPlayer(s,id){return s.players.find(p=>p.id===id);}
 function version(s,p,kind,id){return [s.gameId,s.revision,p.id,kind,id].join(':');}
 function denied(reason){return {ok:false,reason};}
@@ -29,14 +32,18 @@ function quoteBuild(s,{playerId,cityId,mode='normal'}){
  if(mode==='remote'){
   if(s.phase!=='waiting_roll'||s.players[s.turnIndex].id!==p.id||!opp.has(p,'H1')||opp.used(p,'H1'))return denied('远程施工仅本人等待掷骰且本圈仍有次数时可用');
  }else if(mode!=='active'&&(p.position!==s.board.find(q=>q.cityId===cityId)?.id||c.buildReady===false))return denied('需再次到达自己的城市后建房');
+ const rules=rulesOf(s),cooldownLaps=rules?rules.building.cooldownLaps:3;
  if(balanced(s)&&mode==='active'){
-  const last=p.activeManagement.lastRemoteBuildLap,remaining=last===null?0:Math.max(0,last+3-p.opportunities.lapEpoch);
+  const last=p.activeManagement.lastRemoteBuildLap,remaining=last===null?0:Math.max(0,last+cooldownLaps-p.opportunities.lapEpoch);
   if(remaining>0)return {...denied('远程建设还需经过起点 '+remaining+' 次'),remoteBuildLapsRemaining:remaining};
   if(p.activeManagement.lastRemoteBuildCityId===cityId)return denied('不能连续两次远程建设同一城市，请先成功建设另一城市；普通落点建设不受影响');
  }
  const world=require('./worldEvents').effectRules(s);
- const base=buildFee(c),targetLevel=c.houseLevel+1,multiplier=balanced(s)&&mode==='active'?[150,200,300,350][c.houseLevel]:mode==='active'?(modern(s)?115:145):100;
- const nominal=rounded(base,multiplier),floor=rounded(base,150),limit=balanced(s)&&mode==='active'?Math.min(rounded(base,30),nominal-floor):rounded(base,mode==='active'&&!modern(s)?10:30),effects=[],quotaChanges=[];
+ const base=buildFee(c,s),targetLevel=c.houseLevel+1;
+ const remoteTable=rules?rules.building.remotePct:[150,200,300,350];
+ const floorPct=rules?rules.building.floorPct:150;
+ const multiplier=balanced(s)&&mode==='active'?remoteTable[c.houseLevel]:mode==='active'?(modern(s)?115:145):100;
+ const nominal=rounded(base,multiplier),floor=rounded(base,floorPct),limit=balanced(s)&&mode==='active'?Math.min(rounded(base,30),Math.max(0,nominal-floor)):rounded(base,mode==='active'&&!modern(s)?10:30),effects=[],quotaChanges=[];
  let reduction=0;
  function offer(id,name,requested){
   const amount=Math.max(0,Math.min(requested,limit-reduction));effects.push(discount(id,name,amount,requested));reduction+=amount;
@@ -59,15 +66,22 @@ function quoteBuild(s,{playerId,cityId,mode='normal'}){
 function quoteDemolition(s,{playerId,cityId}){
  const p=getPlayer(s,playerId),c=s.cities[cityId];
  if(!p||!c||c.ownerId!==p.id||c.mortgaged||c.houseLevel<1)return denied('该城市当前不能拆房');
- const amount=refundFor(c),q=plan(s,p,'demolish',cityId,amount,-amount);
+ const amount=refundFor(c,s),q=plan(s,p,'demolish',cityId,amount,-amount);
  q.buildCostChanges={cityId,remove:true};return q;
 }
-function rentAmounts(s,{playerId,cityId,baseAmount}){
+function rentAmounts(s,{playerId,cityId,baseAmount,elapsedMs=null}){
  const p=getPlayer(s,playerId),c=s.cities[cityId];
  if(!p||!c||!c.ownerId)return denied('城市没有经营者');
- const base=safe(baseAmount),active=s.world?.active,effects=[],quotaChanges=[];
+ const rules=rulesOf(s),base=safe(baseAmount),active=s.world?.active,effects=[],quotaChanges=[];
  let income=base;
- if(base&&active?.region===c.continent&&(active.type==='boom'||active.type==='slowdown')){
+ if(rules&&rules.rentStages){
+  const phase=rs.phaseAt(rules,s.roundFlow?.index||1,elapsedMs??s.quick?.elapsedMs??0);
+  if(base&&phase.rentMultiplierPct!==100){
+   const adjusted=rounded(base,phase.rentMultiplierPct);
+   effects.push({id:'rent_stage',name:phase.label,amount:adjusted-base});
+   income=adjusted;
+  }
+ }else if(base&&active?.region===c.continent&&(active.type==='boom'||active.type==='slowdown')){
   const world=require('./worldEvents').effectRules(s);
   const delta=Math.min(world.rentCap,rounded(base,world.rentPercent))*(active.type==='boom'?1:-1);income+=delta;effects.push({id:active.type,name:active.name,amount:delta});
  }
@@ -85,15 +99,17 @@ function rentAmounts(s,{playerId,cityId,baseAmount}){
  const q=plan(s,p,'city_rent',cityId,base,amount,effects,quotaChanges);
  if(competition)q.competition=competition;
  if(require('./managementEconomyRules').enabled(s))q.guards.settlementSeq=s.settlementSeq||0;
- const fund=rounded(income,20);q.income=income;q.bankSupplement=income-amount;q.roundRent=income;
- if(require('./stockInvestment').enabled(s))require('./stockInvestment').rentPlan(s,q);
+ const rentalPct=rules?rules.stock.rentalPct:20;
+ const fund=rounded(income,rentalPct);q.income=income;q.bankSupplement=income-amount;q.roundRent=income;
+ if(rules){const ph=rs.phaseAt(rules,s.roundFlow?.index||1,elapsedMs??s.quick?.elapsedMs??0);q.rulePhase=ph.phaseId;q.ruleDigest=rules.digest;}
+ if(require('./stockInvestment').enabled(s))require('./stockInvestment').rentPlan(s,q,elapsedMs);
  else{q.cashDeltas[c.ownerId]=(q.cashDeltas[c.ownerId]||0)+income-fund;q.fundDeltas[cityId]=fund;}
  return q;
 }
-function quoteRent(s,{playerId,cityId}){
+function quoteRent(s,{playerId,cityId,elapsedMs=null}){
  const c=s.cities[cityId];
  if(!c)return denied('城市不存在');
- return rentAmounts(s,{playerId,cityId,baseAmount:c.mortgaged?0:rentFor(c)});
+ return rentAmounts(s,{playerId,cityId,baseAmount:c.mortgaged?0:rentFor(c),elapsedMs});
 }
 function quoteFlight(s,{playerId,target,fromAirportId,free=false}){
  const p=getPlayer(s,playerId),from=s.board.find(x=>x.airportId===fromAirportId),to=s.board.find(x=>x.airportId===target);
@@ -121,7 +137,7 @@ function applySettlement(s,q,events){
  const p=getPlayer(s,q.playerId);
  for(const item of q.quotaChanges){if(item.id==='construction')s.world.constructionUsedIds.push(p.id);else opp.consume(p,item.id,item.amount);}
  if(q.buildCostChanges){
-  const c=s.cities[q.buildCostChanges.cityId];c.buildCosts=costs(c);
+  const c=s.cities[q.buildCostChanges.cityId];c.buildCosts=costs(c,s);
   if(q.buildCostChanges.remove){c.buildCosts.pop();c.houseLevel--;}else{c.buildCosts.push(q.buildCostChanges.add);c.houseLevel++;}
  }
  if(q.roundRent!==undefined)s.stocks[q.cityId].roundRent+=q.roundRent;

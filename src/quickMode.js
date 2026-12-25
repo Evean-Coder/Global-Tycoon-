@@ -52,7 +52,8 @@ function finalize(s, { reason, elapsedMs, endedAt }) {
   s.winner = winnerIds.length === 1 ? winnerIds[0] : null; s.endReason = reason;
   s.stockWindow = null; s.opportunityStage = null; s.movement = null;
   if (s.routeFlow) s.routeFlow.laterClosed = true;
-  events.push({ type: 'win', kind: 'quick_end', reason, text: reason === 'time_limit' ? '30分钟已到，按净资产封盘结算' : '对局结束，按净资产结算', winnerIds });
+  const totalMinutes = Math.round((s.quick.durationMs || 1800000) / 60000);
+  events.push({ type: 'win', kind: 'quick_end', reason, text: reason === 'time_limit' ? totalMinutes + '分钟已到，按净资产封盘结算' : '对局结束，按净资产结算', winnerIds });
   for (const item of cancelled) events.push({ type: 'log', kind: 'quick_cancel', ...item, text: '对局结束，未完成的' + item.type + '已取消' });
   return { events, result };
 }

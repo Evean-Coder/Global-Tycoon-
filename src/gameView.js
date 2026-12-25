@@ -4,8 +4,11 @@ const {assetSummary,netAssetSummary}=require('./assets');
 const quick=require('./quickMode');
 const {catalogFor}=require('./gameplayCatalog');
 const routes=require('./opportunityRoutes');
+const rs=require('./rulesSnapshot');
 function snapshot(s,viewerId,clockView,context){
  const out={};
+ const pubRules=rs.publicRules(s);
+ if(pubRules)out.rules=pubRules;
  if(require('./turnExperience').enabled(s))out.turnExperienceRevision=s.turnExperienceRevision;
  if(require('./managementEconomyRules').enabled(s)){out.managementEconomyRevision=s.managementEconomyRevision;out.competition=require('./commercialCompetition').publicView(s);}
  if(require('./stockInvestment').enabled(s))out.stockInvestmentRevision=s.stockInvestmentRevision;
@@ -53,7 +56,7 @@ function snapshot(s,viewerId,clockView,context){
   out.self={playerId:player.id,actorRevision:s.actorRevision[player.id],opportunities:globalThis.structuredClone(player.opportunities),quotes:{build:{},demolish:{},rent:{},flight:{},redeem:{}},stockWindow:null};
   if(require('./managementEconomyRules').enabled(s))out.self.competition=require('./commercialCompetition').selfView(s,player.id);
   if(require('./stockInvestment').enabled(s)){out.self.stockInvestment=require('./stockInvestment').viewFor(s,player.id);out.self.stockOffers=require('./stockOffers').view(s,player.id);}
-  if(require('./stockInvestment').enabled(s)){out.self.stockOwnershipPreviews={};for(const id of Object.keys(s.stocks)){const extra=(s.stocks[id].holders[player.id]||0)-2;if(extra>0)out.self.stockOwnershipPreviews[id]={shares:extra,bankProceeds:require('./stockInvestment').exit(s,player.id,id,extra),reason:'取得本城后城主最多2股，超额按来源上限90%强制回收'};}}
+  if(require('./stockInvestment').enabled(s)){out.self.stockOwnershipPreviews={};const exitPct=require('./stockInvestment').exitRatePct(s,'ordinary');for(const id of Object.keys(s.stocks)){const extra=(s.stocks[id].holders[player.id]||0)-2;if(extra>0)out.self.stockOwnershipPreviews[id]={shares:extra,bankProceeds:require('./stockInvestment').exit(s,player.id,id,extra),reason:'取得本城后城主最多2股，超额按来源上限'+exitPct+'%强制回收'};}}
   if(require('./businessMissions').enabled(s))out.self.businessMission=require('./businessMissions').view(s,player.id);
   if(require('./propertySupport').enabled(s))out.self.propertySupport=require('./propertySupport').view(s,player.id);
   if(require('./activeManagement').enabled(s))out.self.activeManagement=require('./activeManagement').view(s,player.id);

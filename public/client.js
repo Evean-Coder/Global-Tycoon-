@@ -23,7 +23,7 @@ function fitActionBarPadding() {
 window.addEventListener('load', fitActionBarPadding);
 window.addEventListener('resize', fitActionBarPadding);
 
-const socket = io({ auth: {clientRouteRevision:'opportunity-routes-v1',clientQuickRevision:'quick-mode-v1',stockInvestmentProtocol:2,managementEconomyProtocol:1,turnExperienceProtocol:1}, transports: ['websocket', 'polling'], tryAllTransports: true });
+const socket = io({ auth: {clientRouteRevision:'opportunity-routes-v1',clientQuickRevision:'quick-mode-v1',stockInvestmentProtocol:2,managementEconomyProtocol:1,turnExperienceProtocol:1,rulesProtocol:1}, transports: ['websocket', 'polling'], tryAllTransports: true });
 let me = { name: '', roomCode: null };
 let game = null;
 let offlineReceivedAt=0;
@@ -177,12 +177,21 @@ function updateQuickTime(time) {
   if(same && time.elapsedMs<quickTimeAnchor.acceptedElapsed) return;
   if(same && time.elapsedMs===quickTimeAnchor.acceptedElapsed && !time.closed) return;
   const point=window.performance.now(),oldElapsed=same?quickTimeAnchor.elapsedMs+(quickTimeAnchor.closed?0:point-quickTimeAnchor.receivedAt):0;
-  quickTimeAnchor={gameId:time.gameId,elapsedMs:time.closed?time.elapsedMs:Math.max(oldElapsed,time.elapsedMs),acceptedElapsed:time.elapsedMs,receivedAt:point,closed:time.closed};
+  const durationMs=time.durationMs??latestState?.rules?.durationMs??1800000;
+  quickTimeAnchor={gameId:time.gameId,durationMs,elapsedMs:time.closed?time.elapsedMs:Math.max(oldElapsed,time.elapsedMs),acceptedElapsed:time.elapsedMs,receivedAt:point,closed:time.closed,phase:time.phase||latestState?.rules?.phase||null};
   clearInterval(quickTimerIv);quickTimerIv=null;$('quickClockBar').classList.remove('hidden');
   const render=()=>{
-    const a=quickTimeAnchor,remain=Math.max(0,Math.ceil((1800000-a.elapsedMs-(a.closed?0:window.performance.now()-a.receivedAt))/1000));
+    const a=quickTimeAnchor,curElapsed=a.elapsedMs+(a.closed?0:window.performance.now()-a.receivedAt),remain=Math.max(0,Math.ceil((a.durationMs-curElapsed)/1000));
     $('quickTimer').textContent=a.closed?'已结束':String(Math.floor(remain/60)).padStart(2,'0')+':'+String(remain%60).padStart(2,'0');
-    $('quickEndHint').textContent=a.closed?'结果已按实际净资产结算':remain===0?'等待服务器结算…':remain<=120?'即将封盘：剩余不足2分钟':remain<=300?'即将封盘：剩余不足5分钟':'到时封盘，按净资产排名';
+    const isS15=latestState?.rules?.profileId==='speed_s15';
+    const stage=latestState?.rules?.rentStages;
+    let multText='';
+    if(isS15&&Array.isArray(stage)){
+      let mult=100;
+      for(const [atMs,m] of stage)if(curElapsed>=atMs)mult=m;
+      multText=' · 租金 ×'+(mult/100).toFixed(2);
+    }
+    $('quickEndHint').textContent=a.closed?'结果已按实际净资产结算':remain===0?'等待服务器结算…':(isS15&&remain<=60?'最后一分钟！到时封盘结算':remain<=120?'即将封盘：剩余不足2分钟':remain<=300?'即将封盘：剩余不足5分钟':'到时封盘，按净资产排名')+multText;
   };
   render();if(!time.closed)quickTimerIv=setInterval(render,250);
 }
@@ -1920,7 +1929,7 @@ socket.on('roomState', (rs) => {
     lobbyRequest=null; lobbyFeedback='';
   }
   if (!me.roomCode || rs.roomCode !== me.roomCode) return;
-  if(lobbyRequest?.event==='setRoomMode' && rs.gameMode===lobbyRequest.gameMode){lobbyRequest=null;lobbyFeedback='';}
+  if(lobbyRequest?.event==='setRoomMode' && rs.gameMode===lobbyRequest.gameMode && (lobbyRequest.profileId===undefined || rs.profileId===lobbyRequest.profileId)){lobbyRequest=null;lobbyFeedback='';}
   lastRoomState = rs;
   restoringSession = false;
   disconnectedNames = rs.players.filter((p) => !p.connected).map((p) => p.name);

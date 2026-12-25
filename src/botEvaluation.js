@@ -41,6 +41,10 @@ function horizon(view) {
 function worldRent(c, view, t=0, level=c.houseLevel) {
   if(c.mortgaged)return 0;
   let n=econ.rentFor({...c,houseLevel:level});
+  if(view.rules?.rentStages){
+    const mult=view.rules.phase?.rentMultiplierPct??100;
+    return econ.rounded(n,mult);
+  }
   const w=view.world||{},active=w.active;
   const news=t<(active?.remaining||0)?active:t<(active?.remaining||0)+(w.preview?.remaining||0)?w.preview:null;
   if(news?.region===c.continent&&['boom','slowdown'].includes(news.type)){const rules=require('./worldEvents').effectRules(view);n+=Math.min(rules.rentCap,econ.rounded(n,rules.rentPercent))*(news.type==='boom'?1:-1);}
@@ -116,9 +120,21 @@ function stockBenefit(ctx,id,shares=1,fee=0) {
   if(view.stockInvestmentRevision==='stock-investment-v2'){
     // Long-term shares need a longer horizon than a one-turn action. Quick
     // mode always retains its actual remaining-time horizon.
+    const rules=view.rules;
+    const rentalRate=rules?(rules.stock.rentalPct/1000):.02;
+    const exitLossRate=rules?((100-rules.stock.exitPct)/100):.1;
     const projected=view.quickRevision?ctx:(ctx.stockLongContext||=( {...ctx,horizon:24,forecast:forecast(view,24),rentCache:new Map()}));
-    const rent=sum(rents(projected,id,c.houseLevel).map((r,t)=>r*(view.quickRevision?weight(projected,t):.98**t))),base=rent*.02*shares,bank=rent*.04*shares,extra=view.self.opportunities.selectedIds.includes('H4')?Math.min(base*.5,Math.max(0,3000-(view.self.opportunities.usage.H4||0))):0;
-    return {assetDelta:-s.price*shares*.1-fee,expectedIncome:bank+(c.ownerId===self.id?0:base)+extra,riskPenalty:0};
+    const rentSeries=rents(projected,id,c.houseLevel);
+    const rent=sum(rentSeries.map((r,t)=>r*(view.quickRevision?weight(projected,t):.98**t)));
+    let bank;
+    if(rules?.bankTiers){
+      bank=sum(rentSeries.map((r,t)=>{const roundAt=(view.completeRounds||1)+t;let pct=rules.bankTiers[0][1];for(const [start,p] of rules.bankTiers)if(roundAt>=start)pct=p;return r*(pct/1000)*shares*.98**t;}));
+    }else{
+      const bankRate=rules?(rules.stock.bankPct/1000):.04;
+      bank=rent*bankRate*shares;
+    }
+    const base=rent*rentalRate*shares,extra=view.self.opportunities.selectedIds.includes('H4')?Math.min(base*.5,Math.max(0,3000-(view.self.opportunities.usage.H4||0))):0;
+    return {assetDelta:-s.price*shares*exitLossRate-fee,expectedIncome:bank+(c.ownerId===self.id?0:base)+extra,riskPenalty:0};
   }
   const p0=econ.rounded(c.price,20),base=econ.rounded(c.price,30);
   let price=s.operatingPrice,history=s.rentHistory.slice(-3),dividends=0;
@@ -170,7 +186,8 @@ function evaluate(ctx,candidate) {
   let assetDelta=0,expectedIncome=0,riskPenalty=0;
   switch(candidate.kind) {
     case 'city': {
-      assetDelta=econ.cityTotalValue(c)-cost;expectedIncome=cityIncome(ctx,c.id,c.houseLevel,true);
+      const stdPct=view.rules?view.rules.building.standardPct:60;
+      assetDelta=econ.safe(c.price+econ.rounded(c.price,stdPct)*c.houseLevel)-cost;expectedIncome=cityIncome(ctx,c.id,c.houseLevel,true);
       if(view.self.opportunities.selectedIds.includes('H10')&&self.cities.length===2)expectedIncome-=(modern(view)?3000:2000)*goCount(ctx);
       if(view.self.opportunities.selectedIds.includes('H9')&&modern(view))expectedIncome+=(aviationBonus({...view,cities:{...view.cities,[c.id]:{...c,ownerId:self.id}}},self.id)-aviationBonus(view,self.id))*goCount(ctx);
       if(view.self.opportunities.selectedIds.includes('H9')&&!modern(view))for(const [aid,a]of Object.entries(AIRPORTS))if(a.adjacentCity===c.id&&view.airports[aid].ownerId===self.id){
@@ -179,7 +196,7 @@ function evaluate(ctx,candidate) {
       }
       break;
     }
-    case 'build':assetDelta=econ.buildFee(c)-cost;expectedIncome=cityIncome(ctx,c.id,c.houseLevel+1)-cityIncome(ctx,c.id);break;
+    case 'build':{const stdPct=view.rules?view.rules.building.standardPct:60;assetDelta=econ.rounded(c.price,stdPct)-cost;expectedIncome=cityIncome(ctx,c.id,c.houseLevel+1)-cityIncome(ctx,c.id);break;}
     case 'promote': {
       assetDelta=-cost;expectedIncome=promotionValue(ctx,c.id,candidate.quote.reward,candidate.quote.remainingRewards||2,modern(view)?4:2);
       const old=(view.promotions||[]).find(p=>p.playerId===self.id);
@@ -353,4 +370,4 @@ function liquidation(ctx,deficit,includeStocks=true) {
   }
   return options.sort((a,b)=>a.loss/a.amount-b.loss/b.amount||a.action.cityId.localeCompare(b.action.cityId)||a.action.type.localeCompare(b.action.type));
 }
-module.exports={CONFIG,context,forecast,evaluate,opportunityValue,routeValue,goCount,cityIncome,stockBenefit,stockAllowed,affordable,pathValue,releasedBusiness,liquidation};
+module.exports={CONFIG,context,forecast,evaluate,worldRent,opportunityValue,routeValue,goCount,cityIncome,stockBenefit,stockAllowed,affordable,pathValue,releasedBusiness,liquidation};

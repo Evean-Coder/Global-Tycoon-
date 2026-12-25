@@ -136,6 +136,7 @@ function syncResponsiveLayout() {
   }
   document.body.classList.toggle('compact-map-zoom',compact&&(fit?fit.mapMode==='zoom':compactMapZoom));
   document.body.classList.toggle('compact-map-scroll',compact&&(fit?fit.mapMode==='scroll':$('boardWrap').clientHeight<177||$('boardWrap').clientWidth<405));
+  if(typeof V3Experience!=='undefined')V3Experience.syncTipMount();
   $('actionBar').insertBefore($('btnManagement'),$('btnAssets'));
   $('actionBar').insertBefore($('btnBank'),$('btnEndTurn'));
   $('boardScale').insertBefore($('boardMap'),$('pieces'));
@@ -373,6 +374,9 @@ function updateV3StatusBar(elapsedOverride=null) {
 }
 function syncOnboardingHint(state){
   if(typeof V3Experience==='undefined'||!state)return;
+  const currentTip=V3Experience.getActiveTip();
+  if(currentTip?.topicId==='lobby'&&!currentTip.dedupeKey.startsWith('manual|'))V3Experience.dismissTip(false);
+  if(!state.rules?.profileId)return;
   if(state.phase==='game_over'){
     V3Experience.showTip('game_over',{dedupeKey:state.gameId+'|game_over'});
     return;

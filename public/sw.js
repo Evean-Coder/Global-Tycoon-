@@ -1,12 +1,12 @@
 'use strict';
-const CACHE = 'global-tycoon-v56-v3exp';
+const CACHE = 'global-tycoon-v57-v3fit';
 const CORE = [
   './',
   './index.html',
   './style.css',
-  './game-audio.js?v=v3exp1',
+  './game-audio.js?v=v3fit2',
   './v3-experience.js',
-  './v3-experience.js?v=v3exp1',
+  './v3-experience.js?v=v3fit2',
   './client.js',
   './turn-experience-view.js',
   './turn-experience-view.js?v=20261026-phone-fit',
@@ -24,9 +24,9 @@ const CORE = [
   './contextual-rules.js',
   './contextual-rules.js?v=20261026-phone-fit',
   './rules-catalog.js?v=20261026-phone-fit',
-  './style.css?v=v3exp1',
+  './style.css?v=v3fit2',
   './mobile-orientation.js?v=20261026-phone-fit',
-  './client.js?v=v3exp1',
+  './client.js?v=v3fit2',
   './socket.io/socket.io.js',
   './assets/board-world-map-v1.webp',
   './assets/atlas-background-v1.webp',

@@ -360,6 +360,9 @@
       expanded: Boolean(options.expanded),
     };
     renderTipBar();
+    // Reveal a newly opened lesson once. Broadcasts and resizes preserve reading position.
+    const dock = document.getElementById('v3TipBar')?.parentElement;
+    if (dock?.id === 'side') dock.scrollTop = 0;
     return true;
   }
 
@@ -428,6 +431,11 @@
       return;
     }
     bar.classList.remove('in-modal');
+    const side = document.getElementById('side');
+    if (side && document.body.classList.contains('compact-game') && !document.getElementById('view-game').classList.contains('hidden')) {
+      if (bar.parentElement !== side) side.insertBefore(bar, document.getElementById('sidePlayer'));
+      return;
+    }
     const header = document.querySelector('header');
     if (header && header.nextSibling !== bar) {
       header.parentNode.insertBefore(bar, header.nextSibling);

@@ -228,7 +228,7 @@ button.sq{width:100%;height:100%;appearance:none;font-family:var(--sans);letter-
 #side{width:300px;flex:none;display:flex;flex-direction:column;gap:12px;height:clamp(560px,calc(100vh - 185px),760px)}
 #sidePlayer,#side .side-ops{flex:none}
 #sideOthers{flex:1;min-height:0;overflow-y:auto}
-#side .panel:nth-child(3){flex:.7;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#side #infoEvents{flex:.7;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 #side .panel.closed{flex:0 0 auto}
 #side .panel.closed > *:not(h3){display:none}
 .panel{
@@ -405,7 +405,7 @@ button.sq{width:100%;height:100%;appearance:none;font-family:var(--sans);letter-
 }
 @media (max-width:900px){
   #side{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #side .panel:nth-child(3){grid-column:1 / -1}
+  #side #infoEvents{grid-column:1 / -1}
 }
 @media (max-width:720px){
   .view{padding:10px}
@@ -1506,14 +1506,20 @@ body.landscape-game:not(.compact-game) header #btnSound{height:30px;width:36px}
 #btnGuide{margin-right:6px;white-space:nowrap}
 
 .v3-status-bar{
-  display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;
+  flex:none;grid-column:1 / -1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;
   margin:0 0 8px;padding:8px 14px;border-radius:8px;
   background:#faf2de;color:#173844;border:1px solid #a88f59;
   font-size:13px;line-height:1.45;font-weight:700;overflow-wrap:anywhere;
 }
 .v3-status-bar.is-locked{background:#fff1d6;border-color:#9e6d24;color:#4a3008}
 .v3-status-bar.is-warning{background:#fce8e5;border-color:#9d443e;color:#6e1d18}
-body.compact-game .v3-status-bar{font-size:11px;padding:4px 8px;margin:0 0 4px;line-height:1.3}
+body.compact-game #side>.v3-tip-bar{width:100%;margin:0;max-height:none;padding:6px;box-shadow:none}
+body.compact-game #side>.v3-tip-bar .v3-tip-actions{gap:4px;display:grid;grid-template-columns:1fr 1fr;width:100%}
+body.compact-game #side>.v3-tip-bar .v3-tip-actions button{white-space:normal;padding:4px;min-width:0}
+body.compact-game #side>.v3-tip-bar [data-tip-action="skip-all"]{grid-column:1/-1;grid-row:2}
+body.compact-game #side>.v3-tip-bar .v3-tip-head{gap:4px}
+body.compact-game #side>.v3-tip-bar .v3-tip-head strong{font-size:12px}
+body.compact-game .v3-status-bar{flex:none;font-size:11px;padding:4px 8px;margin:0 0 4px;line-height:1.3}
 
 .v3-tip-bar{
   position:relative;flex:none;

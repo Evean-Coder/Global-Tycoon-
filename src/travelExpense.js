@@ -1,6 +1,7 @@
 'use strict';
 
 const { safe } = require('./economy');
+const { attachLedgerEntry } = require('./ledgerAudit');
 const REVISION = 'travel-expense-v1';
 
 function stage(state) {
@@ -35,6 +36,7 @@ function settle(state, playerId, events) {
   state.settlementSeq = seq;
   state.travelExpenseReceipts ||= {};
   state.travelExpenseReceipts[playerId] = receipt;
+  attachLedgerEntry(state, event, { type: 'travel_expense', from: playerId, to: 'bank', amount, assetId: 'travel_expense' });
   events.push(event);
   return receipt;
 }

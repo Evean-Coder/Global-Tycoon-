@@ -3,6 +3,7 @@ const opp=require('./opportunities');
 const {modern,balanced}=require('./managementRules');
 const {AIRPORTS}=require('./board');
 const rs=require('./rulesSnapshot');
+const {attachLedgerEntry}=require('./ledgerAudit');
 function rulesOf(s){return s?rs.getV3Rules(s):null;}
 function safe(value){if(!Number.isSafeInteger(value))throw new Error('金额超出有效范围');return value;}
 function rounded(value,numerator,denominator=100){
@@ -147,7 +148,7 @@ function applySettlement(s,q,events){
  function pushEntry(type,from,to,amount,assetId){
   if(!Number.isSafeInteger(amount)||amount<=0)return;
   const subSeq=ledgerEntries.length;
-  ledgerEntries.push({gameId:s.gameId,settlementSeq:s.settlementSeq,subSeq,eventId:settlementId+':sub:'+subSeq,type,from,to,amount,assetId:assetId||null,ruleDigest:q.ruleDigest||null,phase:q.rulePhase||s.phase});
+  ledgerEntries.push({roomCode:s.roomCode||null,gameId:s.gameId,actionId:null,settlementSeq:s.settlementSeq,subSeq,eventId:settlementId+':sub:'+subSeq,type,from,to,amount,assetId:assetId||null,ruleDigest:q.ruleDigest||s.rulesSnapshot?.digest||null,phase:q.rulePhase||s.phase,roundIndex:s.roundFlow?.index??null,elapsedMs:s.quick?.elapsedMs??null});
  }
  if(q.kind==='city_rent'){
   const ownerId=s.cities[q.cityId].ownerId;
@@ -182,7 +183,9 @@ function applySettlement(s,q,events){
 function reward(s,p,amount,id,events,reason){
  if(!p.alive||!amount)return;
  p.cash=safe(p.cash+amount);s.settlementSeq=(s.settlementSeq||0)+1;
- events.push({type:'reward',kind:'opportunity_reward',settlementId:s.gameId+':reward:'+s.settlementSeq,playerId:p.id,opportunityId:id,amount,text:p.name+' '+reason+'，奖励 '+amount});
+ const ev={type:'reward',kind:'opportunity_reward',settlementId:s.gameId+':reward:'+s.settlementSeq,playerId:p.id,opportunityId:id,amount,text:p.name+' '+reason+'，奖励 '+amount};
+ attachLedgerEntry(s,ev,{type:'opportunity_reward',from:'bank',to:p.id,amount,assetId:id});
+ events.push(ev);
 }
 function goRewards(s,p,events){
  const held=Object.entries(s.stocks).filter(([id,st])=>(st.holders[p.id]||0)>0&&s.cities[id].ownerId&&!s.cities[id].mortgaged).length;

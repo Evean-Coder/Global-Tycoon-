@@ -1,5 +1,6 @@
 'use strict';
 const econ=require('./economy'),{balanced}=require('./managementRules');
+const {attachLedgerEntry}=require('./ledgerAudit');
 function markPurchase(s,p,id,shares){
  if(!balanced(s)||require('./stockInvestment').enabled(s))return;
  const r=p.activeInvestment,st=s.stocks[id],prior=r.sharesByCity[id];
@@ -18,6 +19,8 @@ function reward(s,p,id,perShare,reason,receiptId,events){
  r.receipts.push(receiptId);
  const shares=Math.min(entry.shares,st.holders[p.id]||0),amount=Math.min(Math.max(0,1500-r.bonusPaid),econ.rounded(perShare*shares,30));
  if(!amount)return;p.cash=econ.safe(p.cash+amount);r.bonusPaid+=amount;
- events.push({type:'dividend',kind:'active_investment_reward',settlementId:receiptId+':active',playerId:p.id,cityId:id,shares,amount,text:p.name+' 主动投资股息奖励 '+amount});
+ const ev={type:'dividend',kind:'active_investment_reward',settlementId:receiptId+':active',playerId:p.id,cityId:id,shares,amount,text:p.name+' 主动投资股息奖励 '+amount};
+ attachLedgerEntry(s,ev,{type:'active_investment_reward',from:'bank',to:p.id,amount,assetId:id});
+ events.push(ev);
 }
 module.exports={markPurchase,reduce,clearListing,expireAtGo,reward};

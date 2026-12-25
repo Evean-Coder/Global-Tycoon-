@@ -60,7 +60,7 @@ function snapshot(s,viewerId,clockView,context){
   if(require('./stockInvestment').enabled(s)){out.self.stockOwnershipPreviews={};const exitPct=require('./stockInvestment').exitRatePct(s,'ordinary');for(const id of Object.keys(s.stocks)){const extra=(s.stocks[id].holders[player.id]||0)-2;if(extra>0)out.self.stockOwnershipPreviews[id]={shares:extra,bankProceeds:require('./stockInvestment').exit(s,player.id,id,extra),reason:'取得本城后城主最多2股，超额按来源上限'+exitPct+'%强制回收'};}}
   if(require('./businessMissions').enabled(s))out.self.businessMission=require('./businessMissions').view(s,player.id);
   if(require('./propertySupport').enabled(s))out.self.propertySupport=require('./propertySupport').view(s,player.id);
-  if(require('./activeManagement').enabled(s))out.self.activeManagement=require('./activeManagement').view(s,player.id);
+  if(require('./activeManagement').enabled(s))out.self.activeManagement=require('./activeManagement').view(s,player.id,elapsedMs);
   if(require('./turnExperience').enabled(s))out.self.turnExperience=require('./turnExperience').view(s,player.id,context?.experience,out.self.activeManagement);
   if(routes.enabled(s)){
    const r=s.routeFlow.players[player.id];

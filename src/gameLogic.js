@@ -10,6 +10,7 @@ const { assetSummary } = require('./assets');
 const travelExpense = require('./travelExpense');
 const routes = require('./opportunityRoutes');
 const support = require('./propertySupport');
+const { attachLedgerEntry } = require('./ledgerAudit');
 const routeTimes = new WeakMap();
 function safeRouteChoice(state, rng) {
   if (routes.enabled(state)) routes.tryOpenRouteChoice(state, currentPlayer(state).id, rng, routeTimes.get(state));
@@ -41,6 +42,20 @@ const LATE_JAIL_FEE_RATIO = 0.3; // 出狱费比例
 
 function log(events, text, type = 'log') {
   events.push({ type, text });
+}
+function logMoney(state, events, text, type, specs) {
+  const ev = { type, text };
+  if (modern(state)) {
+    const list = Array.isArray(specs) ? specs : [specs];
+    for (const spec of list) if (spec) attachLedgerEntry(state, ev, spec);
+  }
+  events.push(ev);
+}
+function cityValueForState(city, state) {
+  return state && modern(state) ? economy.cityTotalValue(city, state) : cityTotalValue(city);
+}
+function mortgageValueForState(city, state) {
+  return state && modern(state) ? economy.mortgageValue(city, state) : mortgageValue(city);
 }
 
 function cityLabel(state, cityId) {
@@ -150,6 +165,10 @@ function finishGame(state, events) {
   require('./commercialCompetition').cancelAll(state,'对局结束',events);
   if (quickEnabled(state)) {
     state.quickEndIntent = 'normal';
+    const tc = routeTimes.get(state);
+    if (tc?.mode === 'quick' && Number.isFinite(tc.elapsedMs) && !Number.isFinite(state.quickEndAcceptedElapsedMs)) {
+      state.quickEndAcceptedElapsedMs = tc.elapsedMs;
+    }
     state.status = 'over'; state.phase = 'game_over'; state.pending = null;
     return;
   }
@@ -253,7 +272,7 @@ function advanceTurn(state, events, rng) {
       for (const cityId of pp.cities) {
         const cc = state.cities[cityId];
         if (cc.mortgaged) {
-          cc.mortgageInterest = (cc.mortgageInterest || 0) + Math.round(mortgageValue(cc) * MORTGAGE_INTEREST);
+          cc.mortgageInterest = (cc.mortgageInterest || 0) + Math.round(mortgageValueForState(cc, state) * MORTGAGE_INTEREST);
         }
       }
     }
@@ -309,7 +328,7 @@ function prepareTurn(state, events, rng) {
       if (state.rounds > LATE_JAIL_ROUND) {
         const fee = Math.round(JAIL_FINE * LATE_JAIL_FEE_RATIO);
         p.cash -= fee;
-        log(events, `${p.name} 关押满 3 回合，缴纳 30% 出狱费 ${fee} 出狱（80 轮后）`, 'jail');
+        logMoney(state, events, `${p.name} 关押满 3 回合，缴纳 30% 出狱费 ${fee} 出狱（80 轮后）`, 'jail', { type: 'jail_fine', from: p.id, to: 'bank', amount: fee, assetId: 'jail' });
         if (p.cash < 0) startSelfRescue(state, p, -p.cash, events, `出狱费`, {amount:fee});
         else { state.phase = 'waiting_roll'; state.pending = null; }
       } else {
@@ -335,7 +354,7 @@ function settleGo(state, player, events) {
   player.lapBuys = 0; // 回到起点重置本圈购买次数
   player.lapDone = true; // 本圈已过起点
   maybeCompleteLapCycle(state, events);
-  log(events, `${player.name} 跨过/停在起点，获得 ${GO_BONUS}`);
+  logMoney(state, events, `${player.name} 跨过/停在起点，获得 ${GO_BONUS}`, 'log', { type: 'go_bonus', from: 'bank', to: player.id, amount: GO_BONUS, assetId: 'GO' });
   if (modern(state)) {
     opportunities.refresh(player);
     routes.markLapProgress(state, player.id);
@@ -488,11 +507,11 @@ function resolveChance(state, player, events, rng) {
   log(events, `${player.name} 抽到机会卡「${card.name}」${amtText}`, 'chance');
   if (card.type === 'reward') {
     player.cash += card.amount;
-    log(events, `${player.name} 获得 ${card.amount}`);
+    logMoney(state, events, `${player.name} 获得 ${card.amount}`, 'log', { type: 'chance_reward', from: 'bank', to: player.id, amount: card.amount, assetId: card.name });
     endTurn(state, events, rng);
   } else if (card.type === 'fine') {
     player.cash -= card.amount;
-    log(events, `${player.name} 支付罚款 ${card.amount}`);
+    logMoney(state, events, `${player.name} 支付罚款 ${card.amount}`, 'log', { type: 'chance_fine', from: player.id, to: 'bank', amount: card.amount, assetId: card.name });
     if (player.cash < 0) startSelfRescue(state, player, -player.cash, events, `机会卡罚款`, {amount:card.amount,cardName:card.name});
     else endTurn(state, events, rng);
   } else if (card.type === 'move') {
@@ -569,7 +588,7 @@ function resolveAirport(state, player, sq, events, rng) {
   const fee = 3000 * owner.airports.length;
   player.cash -= fee;
   owner.cash += fee;
-  log(events, `${player.name} 向 ${owner.name} 支付机场费 ${fee}`, 'airport');
+  logMoney(state, events, `${player.name} 向 ${owner.name} 支付机场费 ${fee}`, 'airport', { type: 'airport_fee', from: player.id, to: owner.id, amount: fee, assetId: sq.airportId });
   if (player.cash < 0) {
     startSelfRescue(state, player, -player.cash, events, `机场费`, {airportId:sq.airportId,recipientId:owner.id,amount:fee});
     return;
@@ -623,9 +642,10 @@ function bankrupt(state, player, events, rng) {
     if (eligible.length) {
       const per = Math.floor(BANKRUPT_RELIEF / eligible.length);
       let distributed = 0;
-      for (const a of eligible) { a.p.cash += per; distributed += per; }
+      const reliefSpecs = [];
+      for (const a of eligible) { a.p.cash += per; distributed += per; reliefSpecs.push({ type: 'bankrupt_relief', from: 'bank', to: a.p.id, amount: per, assetId: player.id }); }
       const remainder = BANKRUPT_RELIEF - distributed;
-      log(events, `${player.name} 破产，救济金 ${BANKRUPT_RELIEF} 分给落后玩家${remainder > 0 ? `（零头 ${remainder} 归银行）` : ''}`, 'bankrupt');
+      logMoney(state, events, `${player.name} 破产，救济金 ${BANKRUPT_RELIEF} 分给落后玩家${remainder > 0 ? `（零头 ${remainder} 归银行）` : ''}`, 'bankrupt', reliefSpecs);
     }
   }
   // 未赎回抵押城市归银行
@@ -651,7 +671,12 @@ function bankrupt(state, player, events, rng) {
   }
   player.stocks = {};
   require('./activeInvestment').expireAtGo(state,player);
-  log(events, `${player.name} 的机场归还银行、股票作废、剩余现金归银行`);
+  const surrenderedCash = player.cash > 0 ? player.cash : 0;
+  const waivedDebt = player.cash < 0 ? -player.cash : 0;
+  const clearSpecs = [];
+  if (surrenderedCash > 0) clearSpecs.push({ type: 'bankrupt_cash_clear', from: player.id, to: 'bank', amount: surrenderedCash, assetId: player.id });
+  if (waivedDebt > 0) clearSpecs.push({ type: 'debt_waiver', isCash: false, from: 'debt_waiver', to: player.id, amount: waivedDebt, assetId: player.id });
+  logMoney(state, events, `${player.name} 的机场归还银行、股票作废、剩余现金归银行${waivedDebt > 0 ? `（免除负现金债务 ${waivedDebt}，非现金发放）` : ''}`, 'log', clearSpecs);
   player.cash = 0;
   player.cities = [];
   player.mortgageInterest = 0;
@@ -687,6 +712,14 @@ function surrenderLiquidation(state, player, events, rng) {
   player.airports = [];
   for (const cityId of Object.keys(player.stocks)) state.stocks[cityId].holders[player.id] = 0;
   require('./activeInvestment').expireAtGo(state,player);
+  const surrenderCash = player.cash > 0 ? player.cash : 0;
+  const surrenderWaived = player.cash < 0 ? -player.cash : 0;
+  if (surrenderCash > 0 || surrenderWaived > 0) {
+    const specs = [];
+    if (surrenderCash > 0) specs.push({ type: 'surrender_cash_clear', from: player.id, to: 'bank', amount: surrenderCash, assetId: player.id });
+    if (surrenderWaived > 0) specs.push({ type: 'debt_waiver', isCash: false, from: 'debt_waiver', to: player.id, amount: surrenderWaived, assetId: player.id });
+    logMoney(state, events, `${player.name} 认输，剩余现金 ${surrenderCash} 归银行${surrenderWaived > 0 ? `（免除负现金债务 ${surrenderWaived}，非现金发放）` : ''}`, 'log', specs);
+  }
   player.stocks = {};
   player.cash = 0;
   player.mortgageInterest = 0;
@@ -727,7 +760,7 @@ function startAuction(state, cityId, sellerId, events, rng, extra) {
   for (const pid of state.pending.order) rolls[pid] = rollDice(state, rng);
   state.pending.order.sort((a, b) => rolls[b] - rolls[a]);
   state.phase = 'auction';
-  log(events, `${cityLabel(state, cityId)} 进入拍卖，起拍价 ${Math.round(cityTotalValue(state.cities[cityId]) * 0.75)}`, 'auction');
+  log(events, `${cityLabel(state, cityId)} 进入拍卖，起拍价 ${Math.round(cityValueForState(state.cities[cityId], state) * 0.75)}`, 'auction');
   advanceAuction(state, events, rng);
 }
 
@@ -735,7 +768,7 @@ function advanceAuction(state, events, rng) {
   const pend = state.pending;
   if (!pend) return;
   const city = state.cities[pend.cityId];
-  const startPrice = Math.round(cityTotalValue(city) * 0.75);
+  const startPrice = Math.round(cityValueForState(city, state) * 0.75);
   if (pend.index >= pend.order.length) {
     // 一轮结束
     if (pend.roundBidMade) {
@@ -769,15 +802,15 @@ function auctionFail(state, events, rng) {
   } else if (seller && pend.context && pend.context.type === 'self_rescue') {
     city.ownerId = null;
     city.houseLevel = 0;
-    const pay = Math.round(cityTotalValue(city) * 0.5);
+    const pay = Math.round(cityValueForState(city, state) * 0.5);
     seller.cash += pay;
-    log(events, `${cityLabel(state, pend.cityId)} 流拍，银行向 ${seller.name} 支付 ${pay}`, 'auction');
+    logMoney(state, events, `${cityLabel(state, pend.cityId)} 流拍，银行向 ${seller.name} 支付 ${pay}`, 'auction', { type: 'auction_fail_buyout', from: 'bank', to: seller.id, amount: pay, assetId: pend.cityId });
   } else if (seller) {
     city.ownerId = null;
     city.houseLevel = 0;
-    const pay = Math.round(cityTotalValue(city) * 0.5);
+    const pay = Math.round(cityValueForState(city, state) * 0.5);
     seller.cash += pay;
-    log(events, `${cityLabel(state, pend.cityId)} 流拍，银行向卖家支付 ${pay}`, 'auction');
+    logMoney(state, events, `${cityLabel(state, pend.cityId)} 流拍，银行向卖家支付 ${pay}`, 'auction', { type: 'auction_fail_buyout', from: 'bank', to: seller.id, amount: pay, assetId: pend.cityId });
   } else {
     city.ownerId = null;
     log(events, `${cityLabel(state, pend.cityId)} 流拍，保持无主`, 'auction');
@@ -802,9 +835,10 @@ function auctionWin(state, events, rng) {
   city.buildReady = false; // 获得后需再次到达才能建房
   bumpStock(state, pend.cityId, 0.1);
   winner.lapBuys = (winner.lapBuys || 0) + 1; // 拍卖所得计入每圈 4 座上限制
-  log(events, `${winner.name} 以 ${pend.currentBid} 获得 ${cityLabel(state, pend.cityId)}（含房产，本圈第 ${winner.lapBuys} 座）`, 'auction');
-  // 出价归属
+  const auctionTo = pend.sellerId || 'bank';
   if (pend.sellerId) playerById(state, pend.sellerId).cash += pend.currentBid;
+  logMoney(state, events, `${winner.name} 以 ${pend.currentBid} 获得 ${cityLabel(state, pend.cityId)}（含房产，本圈第 ${winner.lapBuys} 座）`, 'auction', { type: 'auction_win', from: winner.id, to: auctionTo, amount: pend.currentBid, assetId: pend.cityId });
+  // 出价归属
   finishAuction(state, events, winner, rng);
 }
 
@@ -839,7 +873,7 @@ function startDirectSale(state, cityId, sellerId, events, rng, context) {
   if (rofr && buyers.includes(rofr)) buyers = [rofr, ...buyers.filter((id) => id !== rofr)];
   state.pending = { type: 'direct_sale', cityId, sellerId, buyers, buyerIndex: 0, context };
   state.phase = 'direct_sale';
-  log(events, `${cityLabel(state, cityId)} 开始直接出售（总价值 ${cityTotalValue(city)}，卖家得 80%）`, 'sale');
+  log(events, `${cityLabel(state, cityId)} 开始直接出售（总价值 ${cityValueForState(city, state)}，卖家得 80%）`, 'sale');
   advanceDirectSale(state, events, rng);
 }
 
@@ -860,7 +894,7 @@ function advanceDirectSale(state, events, rng) {
   const bidderId = pend.buyers[pend.buyerIndex];
   state.phase = 'direct_sale_ask';
   state.pending.awaiting = bidderId;
-  log(events, `等待 ${playerById(state, bidderId).name} 决定是否购买 ${cityLabel(state, pend.cityId)}（${cityTotalValue(state.cities[pend.cityId])}）`, 'sale');
+  log(events, `等待 ${playerById(state, bidderId).name} 决定是否购买 ${cityLabel(state, pend.cityId)}（${cityValueForState(state.cities[pend.cityId], state)}）`, 'sale');
 }
 
 // ---------- 动作分发 ----------
@@ -884,6 +918,7 @@ function applyCore(state, action, rng, context = {}) {
         state.cities[cityId].buildReady=false;
         log(events,p.name+' 使用置业扶持，原价购买 '+cityLabel(state,cityId),'buy');
       }
+      logMoney(state,events,p.name+' 置业扶持付款 '+q.finalAmount,'buy',{type:'support_buy',from:p.id,to:'bank',amount:q.finalAmount,assetId:ids.join(',')});
       p.lapBuys+=ids.length;p.propertySupport.used=true;
       break;
     }
@@ -950,7 +985,7 @@ function applyCore(state, action, rng, context = {}) {
       if (action.decision === 'pay' && p.cash >= FREEZE_FINE) {
         p.cash -= FREEZE_FINE;
         p.frozen = false;
-        log(events, `${p.name} 支付 ${FREEZE_FINE} 解除冰冻`);
+        logMoney(state, events, `${p.name} 支付 ${FREEZE_FINE} 解除冰冻`, 'log', { type: 'freeze_fine', from: p.id, to: 'bank', amount: FREEZE_FINE, assetId: 'pole' });
         state.phase = 'waiting_roll';
         if (routes.enabled(state)) state.pending = null;
       } else {
@@ -1108,7 +1143,7 @@ function jailAction(state, p, action, events, rng) {
     p.cash -= JAIL_FINE;
     p.jailed = false;
     p.jailTurns = 0;
-    log(events, `${p.name} 支付 ${JAIL_FINE} 出狱`);
+    logMoney(state, events, `${p.name} 支付 ${JAIL_FINE} 出狱`, 'log', { type: 'jail_fine', from: p.id, to: 'bank', amount: JAIL_FINE, assetId: 'jail' });
     if (p.cash < 0) startSelfRescue(state, p, -p.cash, events, `出狱罚金`, {amount:JAIL_FINE});
     else { state.phase = 'waiting_roll'; if (routes.enabled(state)) state.pending = null; }
     return;
@@ -1186,7 +1221,7 @@ function buyAction(state, p, action, events, rng) {
     city.buildReady = false; // 购买后需再次到达才能建房
     bumpStock(state, pend.cityId, 0.1);
     enforceOwnerStockCap(state, p, pend.cityId, events);
-    log(events, `${p.name} 购买 ${cityLabel(state, pend.cityId)}（${city.price}，本圈第 ${p.lapBuys} 座）`, 'buy');
+    logMoney(state, events, `${p.name} 购买 ${cityLabel(state, pend.cityId)}（${city.price}，本圈第 ${p.lapBuys} 座）`, 'buy', { type: 'buy_city', from: p.id, to: 'bank', amount: city.price, assetId: pend.cityId });
     if (p.cash < 0) startSelfRescue(state, p, -p.cash, events, `购买`, {cityId:pend.cityId,amount:city.price});
     else endTurn(state, events, rng);
   } else {
@@ -1208,7 +1243,7 @@ function buyAirportAction(state, p, action, events, rng) {
     state.airports[pend.airportId].ownerId = p.id;
     if(require('./managementEconomyRules').enabled(state))state.airports[pend.airportId].ownershipEpoch++;
     p.airports.push(pend.airportId);
-    log(events, `${p.name} 购买机场「${pend.airportId}」（${AIRPORT_PRICE}）`, 'airport');
+    logMoney(state, events, `${p.name} 购买机场「${pend.airportId}」（${AIRPORT_PRICE}）`, 'airport', { type: 'buy_airport', from: p.id, to: 'bank', amount: AIRPORT_PRICE, assetId: pend.airportId });
     if (p.cash < 0) startSelfRescue(state, p, -p.cash, events, `购买机场`, {airportId:pend.airportId,amount:AIRPORT_PRICE});
     else endTurn(state, events, rng);
   } else {
@@ -1336,7 +1371,7 @@ function buyFundraise(state, p, action, events, rng) {
       city.buildReady = false; // 购买后需再次到达才能建房
       bumpStock(state, target.cityId, 0.1);
       enforceOwnerStockCap(state, p, target.cityId, events);
-      log(events, `${p.name} 募资完成，购买 ${cityLabel(state, target.cityId)}（${city.price}，本圈第 ${p.lapBuys} 座）`, 'buy');
+      logMoney(state, events, `${p.name} 募资完成，购买 ${cityLabel(state, target.cityId)}（${city.price}，本圈第 ${p.lapBuys} 座）`, 'buy', { type: 'buy_city', from: p.id, to: 'bank', amount: city.price, assetId: target.cityId });
     } else {
       const airport = state.airports[target.airportId];
       if (airport.ownerId) { endTurn(state, events, rng); return; }
@@ -1344,7 +1379,7 @@ function buyFundraise(state, p, action, events, rng) {
       airport.ownerId = p.id;
       if(require('./managementEconomyRules').enabled(state))airport.ownershipEpoch++;
       p.airports.push(target.airportId);
-      log(events, `${p.name} 募资完成，购买机场「${target.airportId}」（${AIRPORT_PRICE}）`, 'airport');
+      logMoney(state, events, `${p.name} 募资完成，购买机场「${target.airportId}」（${AIRPORT_PRICE}）`, 'airport', { type: 'buy_airport', from: p.id, to: 'bank', amount: AIRPORT_PRICE, assetId: target.airportId });
     }
     endTurn(state, events, rng);
     return;
@@ -1399,10 +1434,10 @@ function mortgage(state, p, cityId, events, rng) {
   // 抵押可随时进行（排除项由 apply 处理）
   const city = state.cities[cityId];
   if (city.ownerId !== p.id || city.mortgaged) return;
-  const val = mortgageValue(city);
+  const val = mortgageValueForState(city, state);
   p.cash += val;
   city.mortgaged = true;
-  log(events, `${p.name} 抵押 ${cityLabel(state, cityId)}，获得 ${val}`, 'mortgage');
+  logMoney(state, events, `${p.name} 抵押 ${cityLabel(state, cityId)}，获得 ${val}`, 'mortgage', { type: 'mortgage', from: 'bank', to: p.id, amount: val, assetId: cityId });
 }
 
 function redeem(state, p, cityId, events, quoteVersion) {
@@ -1413,7 +1448,10 @@ function redeem(state, p, cityId, events, quoteVersion) {
   p.cash -= cost;
   city.mortgageInterest = 0;
   city.mortgaged = false;
-  log(events, `${p.name} 赎回 ${cityLabel(state, cityId)}（${cost}）`, 'mortgage');
+  logMoney(state, events, `${p.name} 赎回 ${cityLabel(state, cityId)}（${cost}）`, 'mortgage', [
+    { type: 'redeem_principal', from: p.id, to: 'bank', amount: q.principal, assetId: cityId },
+    ...(q.interest > 0 ? [{ type: 'redeem_interest', from: p.id, to: 'bank', amount: q.interest, assetId: cityId }] : []),
+  ]);
   return true;
 }
 
@@ -1423,10 +1461,10 @@ function rescueMortgage(state, p, cityId, events, rng) {
     log(events, `${p.name} 无法抵押 ${cityLabel(state, cityId)}：非本人或已抵押`, 'rescue');
     return;
   }
-  const val = mortgageValue(city);
+  const val = mortgageValueForState(city, state);
   p.cash += val;
   city.mortgaged = true;
-  log(events, `${p.name} 抵押 ${cityLabel(state, cityId)} 自救，获得 ${val}`, 'rescue');
+  logMoney(state, events, `${p.name} 抵押 ${cityLabel(state, cityId)} 自救，获得 ${val}`, 'rescue', { type: 'mortgage', from: 'bank', to: p.id, amount: val, assetId: cityId });
   if (state.phase === 'self_rescue' && p.cash >= 0) finishSelfRescue(state, events, rng);
 }
 
@@ -1452,7 +1490,7 @@ function rescueSellStock(state, p, action, events, rng) {
   require('./activeInvestment').reduce(state,p.id,action.cityId,shares);
   st.holders[p.id] = held - shares;
   p.stocks[action.cityId] = Math.max(0, (p.stocks[action.cityId] || 0) - shares);
-  log(events, `${p.name} 卖出 ${cityLabel(state, action.cityId)} 股份 ×${shares} ${state.phase==='build_decide'?'建房筹资':state.phase==='buy_fundraise'?'购买筹资':'自救'}（+${shares * st.price}）`, 'rescue');
+  logMoney(state, events, `${p.name} 卖出 ${cityLabel(state, action.cityId)} 股份 ×${shares} ${state.phase==='build_decide'?'建房筹资':state.phase==='buy_fundraise'?'购买筹资':'自救'}（+${shares * st.price}）`, 'rescue', { type: 'stock_bank_exit', from: 'bank', to: p.id, amount: shares * st.price, assetId: action.cityId });
   if (state.phase === 'self_rescue' && p.cash >= 0) finishSelfRescue(state, events, rng);
 }
 
@@ -1473,7 +1511,7 @@ function directSaleRespond(state, action, events, rng) {
   const bidder = playerById(state, pend.awaiting);
   const city = state.cities[pend.cityId];
   if (action.decision === 'buy') {
-    const total = cityTotalValue(city);
+    const total = cityValueForState(city, state);
     if (bidder.lapBuys >= LAP_CAP_NORMAL) {
       log(events, `${bidder.name} 本圈已达 ${LAP_CAP_NORMAL} 座房产上限，无法购买`, 'sale');
     } else if (bidder.cash < total) {
@@ -1481,7 +1519,8 @@ function directSaleRespond(state, action, events, rng) {
     } else {
       bidder.cash -= total;
       const seller = playerById(state, pend.sellerId);
-      seller.cash += Math.round(total * 0.8);
+      const sellerPay = Math.round(total * 0.8);
+      seller.cash += sellerPay;
       if (modern(state)) stocks.transferCity(state, {cityId:pend.cityId,newOwnerId:bidder.id}, events);
       city.ownerId = bidder.id;
       if (!bidder.cities.includes(pend.cityId)) bidder.cities.push(pend.cityId);
@@ -1489,7 +1528,10 @@ function directSaleRespond(state, action, events, rng) {
       bidder.lapBuys = (bidder.lapBuys || 0) + 1; // 直接出售所得计入每圈 4 座上限制
       if (seller.cities) seller.cities = seller.cities.filter((id) => id !== pend.cityId);
       bumpStock(state, pend.cityId, 0.1);
-      log(events, `${bidder.name} 以 ${total} 购买 ${cityLabel(state, pend.cityId)}（卖家得 80%，本圈第 ${bidder.lapBuys} 座）`, 'sale');
+      logMoney(state, events, `${bidder.name} 以 ${total} 购买 ${cityLabel(state, pend.cityId)}（卖家得 80%，本圈第 ${bidder.lapBuys} 座）`, 'sale', [
+        { type: 'direct_sale', from: bidder.id, to: seller.id, amount: sellerPay, assetId: pend.cityId },
+        ...(total - sellerPay > 0 ? [{ type: 'direct_sale_fee', from: bidder.id, to: 'bank', amount: total - sellerPay, assetId: pend.cityId }] : []),
+      ]);
       const ctx = pend.context;
       if (ctx && ctx.type === 'self_rescue') {
         state.phase = 'self_rescue';
@@ -1511,7 +1553,7 @@ function auctionRespond(state, action, events, rng) {
   const pend = state.pending;
   const bidder = playerById(state, pend.awaiting);
   const city = state.cities[pend.cityId];
-  const startPrice = Math.round(cityTotalValue(city) * 0.75);
+  const startPrice = Math.round(cityValueForState(city, state) * 0.75);
   const min = pend.currentBid ? pend.currentBid + 1000 : startPrice;
   if (action.decision === 'end') {
     if (bidder.lapBuys >= LAP_CAP_NORMAL) {

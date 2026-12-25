@@ -5,7 +5,7 @@
 ```text
 请在《环球大亨》现有仓库完成 V3.0 第一阶段集成修复、测试与交付。请直接实施并提交可复核证据，不要只给方案。中文回复，面向零基础开发者解释玩家会遇到什么问题、如何复现和验证。
 
-先读 AGENTS.md、docs/v3/phase1-repair-tasks.md、docs/v3/development-spec.md、docs/v3/implementation-tests.md、docs/v3/phase1-implementation-report.md。审核基线为 6ced0af，若 HEAD 已变化先核对增量。正式规格决定经济参数，修复任务书规定新增验收。保护其他人的实验材料和未提交改动，UTF-8，临时产物只放项目 tmp/v3-repair/批次号。使用隔离开发环境，遵照用户授权及项目 Git 约定，不做快进合并，只提交自己的变更。禁止擅自开启线上新房、改动生产配置或运行线上测试。
+先读 AGENTS.md、docs/v3/phase1-repair-tasks.md、docs/v3/development-spec.md、docs/v3/implementation-tests.md、docs/v3/phase1-implementation-report.md。请在 feat/v3-phase1 或包含 6ced0af 的后续开发分支实施。主分支若只有设计文档，不要在其上重新开发。审核基线为 6ced0af，若 HEAD 已变化先核对增量。正式规格决定经济参数，修复任务书规定新增验收。保护其他人的实验材料和未提交改动，UTF-8，临时产物只放项目 tmp/v3-repair/批次号。使用隔离开发环境，遵照用户授权及项目 Git 约定，不做快进合并，只提交自己的变更。禁止擅自开启线上新房、改动生产配置或运行线上测试。
 
 按 R01–R09 顺序推进。先建立能在原实现暴露问题的回归测试，保存修前结果，再做最小修复并同条件重跑。若现版本已解决，说明对应提交和证据。不要复制隔离模拟器覆盖正式引擎，不调整经济参数，保留全员首圈限制、经典 G、30 分钟 QB 和独立受控的 15 分钟 S15。暂缓 V3.1 内容。
 

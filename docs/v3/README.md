@@ -1,6 +1,8 @@
 # 环球大亨 V3.0 现行设计与改进方案
 
-**本轮修复入口**　[集成修复任务书 R01–R09](phase1-repair-tasks.md) · [给开发 AI 的执行指令](phase1-repair-prompt.md)
+**第三轮交接**　[三组任务书、执行指令与交付顺序](round3-index.md)
+
+**上一轮修复入口**　[集成修复任务书 R01–R09](phase1-repair-tasks.md) · [给开发 AI 的执行指令](phase1-repair-prompt.md)
 
 **开发交接**　[开发 AI 委托书](developer-prompts.md) · [实施手册 W0–W7](implementation-guide.md) · [验收手册 A01–A12](implementation-tests.md)
 

@@ -1,5 +1,7 @@
 # 环球大亨 V3.0 现行设计与改进方案
 
+**开发交接**　[开发 AI 委托书](developer-prompts.md) · [实施手册 W0–W7](implementation-guide.md) · [验收手册 A01–A12](implementation-tests.md)
+
 > 第一阶段实施请以 [正式开发规格说明书](development-spec.md) 为准。[补验提示词 V01–V07](verification-prompts.md) 接续原 P0–P5。下文保留 1.2 候选方案和历史试验口径。
 
 设计汇总 1.2 · 以仓库 81537a2 中的白皮书 1.1 为基础，加入 15 分钟极速提案。这里的版本号指文档。本文不代表已部署规则。

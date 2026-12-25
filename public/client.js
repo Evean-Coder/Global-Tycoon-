@@ -1,5 +1,5 @@
 'use strict';
-/* global ContextualRules, BoardLayout, BoardPresentation, MobileOrientation, PhoneLayout, StockInvestmentView, ManagementEconomyView, TurnExperienceView */
+/* global ContextualRules, BoardLayout, BoardPresentation, MobileOrientation, PhoneLayout, StockInvestmentView, ManagementEconomyView, TurnExperienceView, V3Experience */
 
 /* exported afterReceipt, emitAct, downloadRecord, openReplay, replayPrev, replayNext, replayPlay, replayClose, clickTransferEntry, submitTransfer, returnFromTransfer, resumeStockView, startSelectedGame, returnToRoom, openBank */
 
@@ -189,9 +189,25 @@ function updateQuickTime(time) {
     if(isS15&&Array.isArray(stage)){
       let mult=100;
       for(const [atMs,m] of stage)if(curElapsed>=atMs)mult=m;
-      multText=' · 租金 ×'+(mult/100).toFixed(2);
+      multText=' · 租金 '+mult+'%';
+      if(!a.closed && typeof V3Experience!=='undefined'){
+        const stageKey='s15_rent_'+mult;
+        if(a.lastStageKey!==stageKey){
+          const initial=a.lastStageKey===undefined;
+          a.lastStageKey=stageKey;
+          if(!initial && mult>100)window.TycoonSound?.playStageEvent(a.gameId,stageKey,'turn');
+        }
+        if(remain<=60 && !a.lastMinutePlayed){
+          a.lastMinutePlayed=true;
+          window.TycoonSound?.playStageEvent(a.gameId,'last_minute','turn');
+        }
+      }
     }
+    const modeLabel=isS15?'极速试玩 S15':(latestState?.rules?.profileId==='quick_qb'?'快速模式 QB':'快速模式');
+    const leadEl=$('quickClockBar').querySelector('span');
+    if(leadEl && leadEl.firstChild && leadEl.firstChild.nodeType===3)leadEl.firstChild.nodeValue=modeLabel+' · 整局剩余 ';
     $('quickEndHint').textContent=a.closed?'结果已按实际净资产结算':remain===0?'等待服务器结算…':(isS15&&remain<=60?'最后一分钟！到时封盘结算':remain<=120?'即将封盘：剩余不足2分钟':remain<=300?'即将封盘：剩余不足5分钟':'到时封盘，按净资产排名')+multText;
+    updateV3StatusBar(curElapsed);
   };
   render();if(!time.closed)quickTimerIv=setInterval(render,250);
 }
@@ -334,11 +350,53 @@ function updateWaitBanner() {
 function syncCompactNotice(){const banner=$('waitBanner'),notice=$('compactInfoNotice');notice.textContent=banner.textContent;notice.classList.toggle('hidden',banner.classList.contains('hidden'));banner.title=banner.textContent;}
 
 // ---------- 数值口径（与服务端一致，仅展示） ----------
-function houseInvest(city) { return Math.round(city.price * 0.6 * (city.houseLevel || 0)); }
+function v3Rates(state=game) { return typeof V3Experience!=='undefined'?V3Experience.rulesRates(state):{buildStandardPct:60,mortgageRatePct:50,exitPct:90,clearPct:50,rentalPct:20,bankPct:40,basePct:12,windowRounds:3,remotePct:[150,200,300,350],floorPct:150,cooldownLaps:3,usesRegionRentNews:true}; }
+function houseInvest(city) { return Math.round(city.price * (v3Rates().buildStandardPct/100) * (city.houseLevel || 0)); }
 function cityTotalValue(city) { return city.price + houseInvest(city); }
-function mortgageValue(city) { return Math.round(cityTotalValue(city) * 0.5); }
+function mortgageValue(city) { return Math.round(cityTotalValue(city) * (v3Rates().mortgageRatePct/100)); }
 function rentFor(city) { let r = Math.round(city.price * (0.3 + 0.3 * (city.houseLevel || 0))); if ((city.houseLevel || 0) >= 4 && city.price >= 15000) r = Math.round(r * 1.1); return r; }
-function demolitionRefund(cityId) {const q=game?.self?.quotes.demolish[cityId];return q?.ok?-q.finalAmount:Math.round(game.cities[cityId].price*.36);}
+function demolitionRefund(cityId) {const q=game?.self?.quotes.demolish[cityId];return q?.ok?-q.finalAmount:Math.round(game.cities[cityId].price*(v3Rates().buildStandardPct/100)*0.6);}
+function updateV3StatusBar(elapsedOverride=null) {
+  const bar=$('v3StatusBar');
+  if(!bar||typeof V3Experience==='undefined')return;
+  if(!game||game.phase==='game_over'){bar.classList.add('hidden');return;}
+  const curElapsed=elapsedOverride??(quickTimeAnchor&&quickTimeAnchor.gameId===game.gameId?quickTimeAnchor.elapsedMs+(quickTimeAnchor.closed?0:window.performance.now()-quickTimeAnchor.receivedAt):null);
+  const info=V3Experience.phaseBannerData(game,me.gameId,curElapsed);
+  if(!info){bar.classList.add('hidden');return;}
+  bar.classList.remove('hidden');
+  bar.classList.toggle('is-locked',!info.firstDone);
+  bar.classList.toggle('is-warning',Boolean(info.warn));
+  bar.textContent=info.warn?info.warn+' ｜ '+info.text:info.text;
+  if(info.isG && game.rules?.phase?.warnSoon && game.completeRounds){
+    window.TycoonSound?.playStageEvent(game.gameId,'g_warn_'+game.completeRounds,'turn');
+  }
+}
+function syncOnboardingHint(state){
+  if(typeof V3Experience==='undefined'||!state)return;
+  if(state.phase==='game_over'){
+    V3Experience.showTip('game_over',{dedupeKey:state.gameId+'|game_over'});
+    return;
+  }
+  const active=V3Experience.getActiveTip();
+  const phaseTopics={waiting_roll:'first_roll_lock',buy:'buy_city',build_decide:'build_house',flight:'airport_flight',stock:'stock_holding',self_rescue:'self_rescue'};
+  const expected=phaseTopics[state.phase];
+  if(active && !active.dedupeKey.startsWith('manual|') && active.topicId!==expected && active.topicId!=='lobby'){
+    V3Experience.dismissTip(false);
+  }
+  if(!isMyTurn() && state.phase!=='self_rescue')return;
+  if(state.phase==='waiting_roll' && state.firstRoundDone===false){
+    const first=V3Experience.firstRoundStatus(state,me.gameId);
+    if(first?.meDone){
+      V3Experience.showTip('first_roll_lock',{dedupeKey:state.gameId+'|first_roll_lock|me_done',summary:first.text});
+    }
+    return;
+  }
+  const map={buy:'buy_city',build_decide:'build_house',flight:'airport_flight',stock:'stock_holding',self_rescue:'self_rescue'};
+  const topic=map[state.phase];
+  if(topic){
+    V3Experience.showTip(topic,{dedupeKey:state.gameId+'|'+topic+'|'+(state.decision?.decisionId??'')});
+  }
+}
 function totalAssetsFor(p) {
   if (!p) return 0;
   if (game?.ruleVersion === 2 && p.assetSummary) return p.assetSummary.total;
@@ -622,10 +680,12 @@ function finishRender(state) {
   renderLedger();
   renderActionBar();
   renderNews();
+  updateV3StatusBar();
   syncResponsiveLayout();
   renderPieces();
   renderOpportunities();
   renderRouteChoice();
+  syncOnboardingHint(state);
   if (!$('stockModal').classList.contains('hidden')) renderStock();
   if(StockInvestmentView.enabled(game)){const count=(game.self.stockOffers||[]).filter(o=>o.status==='pending'&&o.makerId!==me.gameId).length;$('btnStock').textContent='股票市场'+(count?' · '+count+'份报价':'');if($('investmentOffers')&&!$('investmentOffers').classList.contains('hidden'))renderInvestmentOffers();}
   updateWaitBanner();
@@ -893,7 +953,11 @@ function renderManagement(){
       }
       if(q.finalAmount!==undefined)line('实际支出 '+fmt(q.finalAmount)+(q.cashAfter!==undefined?' · 操作后现金 '+fmt(q.cashAfter):''));
       if(d.type==='active_build')line('房级 '+city.houseLevel+' → '+Math.min(4,city.houseLevel+1)+(q.rentAfter!==undefined?' · 标准租金 '+fmt(q.rentBefore)+' → '+fmt(q.rentAfter):''));
-      if(d.type==='active_build'&&data.balanced){line('目标房级费率150% / 200% / 300% / 350%，实付最低标准费150%。'+(q.nominalMultiplier?'本次标准费 '+fmt(q.baseAmount)+'，名义 '+q.nominalMultiplier+'%，优惠 '+fmt(q.nominalAmount-q.finalAmount)+'。':''));line('成功后需经过起点3次，且下一次必须换城；普通落点建房不受此限制。');}
+      if (d.type === 'active_build' && data.balanced) {
+    const rr=v3Rates();
+    line('目标房级费率' + rr.remotePct.join('% / ') + '%，实付最低标准费' + rr.floorPct + '%。' + (q.nominalMultiplier ? '本次标准费 ' + fmt(q.baseAmount) + '，名义 ' + q.nominalMultiplier + '%，优惠 ' + fmt(q.nominalAmount - q.finalAmount) + '。' : ''));
+    line('成功后需经过起点' + rr.cooldownLaps + '次，且下一次必须换城；普通落点建房不受此限制。');
+  }
       if(d.type==='active_order'){line(q.paymentEach?'预付 '+fmt(q.finalAmount)+'；后续两次本人回合开始各收 '+fmt(q.paymentEach)+'，结清净收益 '+fmt(q.paymentEach*2-q.finalAmount)+'。':'订单每圈最多一单、同时一单。');line('产权变化、城市抵押、出局或封盘取消未付收入，不退预付款。');}
       if(d.type==='active_promote'&&q.reward)line('每次客流奖励 '+fmt(q.reward)+' · 最多'+q.remainingRewards+'次 · 第'+q.expiresAfterCompleteRound+'完整轮后到期；无客流可能零收益。');
       if(!q.ok)line(q.reason);
@@ -1049,7 +1113,8 @@ function renderNews() {
     const impact=document.createElement('p');impact.className='news-personal';
     const owned=Object.entries(game.cities).filter(([,c])=>c.ownerId===me.gameId&&!c.mortgaged),airports=playerById(me.gameId)?.airports||[];
     const relevant=owned.filter(([,c])=>c.continent===active.region).map(([id])=>id);
-    impact.textContent=['boom','slowdown'].includes(active.type)?'本人的受影响城市：'+(relevant.join('、')||'暂无该地区的非抵押城市')+'。实际租金见城市报价。':active.type==='construction'?'本人的非抵押城市 '+owned.length+' 座可在符合建设条件时使用资讯优惠；实际费用以建设报价为准。':active.type==='aviation'?'本人的机场 '+airports.length+' 座。航班优惠适用本期符合条件的飞行，免费航班不额外返现。':game.worldRevision==='world-news-v2'?'本人的经营订单每次实际收款额外奖励10%，最高150；未收款不发奖励。':'本期没有额外经营加成，可按原费用规划。';add(impact);
+    const isS15News = !v3Rates().usesRegionRentNews;
+    impact.textContent=['boom','slowdown'].includes(active.type)?(isS15News?'极速试玩 S15 已由全局租金倍率阶段替代地区租金新闻；当前不叠加地区涨跌。实际租金见城市报价。':'本人的受影响城市：'+(relevant.join('、')||'暂无该地区的非抵押城市')+'。实际租金见城市报价。'):active.type==='construction'?'本人的非抵押城市 '+owned.length+' 座可在符合建设条件时使用资讯优惠；实际费用以建设报价为准。':active.type==='aviation'?'本人的机场 '+airports.length+' 座。航班优惠适用本期符合条件的飞行，免费航班不额外返现。':game.worldRevision==='world-news-v2'?'本人的经营订单每次实际收款额外奖励10%，最高150；未收款不发奖励。':'本期没有额外经营加成，可按原费用规划。';add(impact);
   }
   if(game.world.preview){const preview=document.createElement('span');preview.className='news-preview';preview.textContent='下轮预告：'+game.world.preview.name+(game.world.preview.region?' · '+game.world.preview.region:'');add(preview);}
   const expense=game.travelExpense;
@@ -1181,7 +1246,7 @@ function appendSelectedOpportunities(container) {
   const heading=document.createElement('h4');heading.textContent='已选机遇';wrap.append(heading);
   if(game.routeRevision==='opportunity-routes-v1'&&game.self.route){
     const r=game.self.route,line=document.createElement('p');line.className='route-progress';
-    line.textContent=game.gameMode==='normal'?(r.baselineLapEpoch===null?'初始三次机遇完成后，每完成3圈可调整一次路线。':r.pending.length?'路线调整已排队，将在本人下一次掷骰前处理。':'距下一次路线调整还需 '+(3-(r.lapsSinceInitial%3))+' 圈。'):(game.routeProgress.laterClosed?'后续调整已关闭；未打开机会已失效。':'后续调整时点：第15、22分钟 · 待处理 '+r.pending.length+' 次。');
+    line.textContent=typeof V3Experience!=='undefined'?V3Experience.routeScheduleText(game)+(game.gameMode==='quick'?' 待处理 '+r.pending.length+' 次。':''):(game.gameMode==='normal'?(r.baselineLapEpoch===null?'初始三次机遇完成后，每完成3圈可调整一次路线。':r.pending.length?'路线调整已排队，将在本人下一次掷骰前处理。':'距下一次路线调整还需 '+(3-(r.lapsSinceInitial%3))+' 圈。'):(game.routeProgress.laterClosed?'后续调整已关闭；未打开机会已失效。':'后续调整时点：第15、22分钟 · 待处理 '+r.pending.length+' 次。'));
     if(game.gameMode==='quick'&&game.quickTime)line.textContent+=' 总剩余 '+Math.ceil(game.quickTime.totalRemainingMs/60000)+' 分钟；个人选择倒计时另计。';
     wrap.append(line);
   }
@@ -1236,6 +1301,7 @@ function showOverlay(id) {
   orientationController.focus();
   if(id==='modal'&&opening)$('modalBody').scrollTop=0;
   if(id==='stockModal'&&opening){const position=stockViewMode==='market'?stockMarketScroll:stockScroll;$('stockList').scrollTop=position?.key===stockDisplayKey()?position.top:0;}
+  if(typeof V3Experience!=='undefined')V3Experience.syncTipMount();
 }
 function hideOverlay(id) {
   if(id==='orientationGate'&&orientationController.isBlocked())return;
@@ -1252,6 +1318,7 @@ function hideOverlay(id) {
     : (previous?.squareId ? document.querySelector('#board [data-square-id="' + previous.squareId + '"]') : null);
   const fallback = target || [...document.querySelectorAll('.overlay:not(.hidden) button:not(:disabled),#actionBar button:not(:disabled),#btnStart:not(:disabled),#nickname')].find(el => el.getClientRects().length);
   if (fallback && typeof fallback.focus === 'function') fallback.focus({ preventScroll: true });
+  if(typeof V3Experience!=='undefined')V3Experience.syncTipMount();
   if(TurnExperienceView.enabled(game))queueMicrotask(()=>syncManagement());
 }
 let modalGeneration=0;
@@ -1292,8 +1359,8 @@ function renderFlightCosts(state) {
   const paid=info?.airportFeePaid||state.pending.airportFeePaid;
   const expense=info?.travelExpense||state.travelExpense;
   return '<section class="flight-costs"><p><b>出发机场：</b>'+escapeHTML(fromId)+' · '+escapeHTML(owner?.name||'无主')+'</p>'
-    +'<p><b>已支付通行费：</b>'+(paid&&Number.isSafeInteger(paid.amount)?fmt(paid.amount):'本次资料未提供')+'</p>'
-    +'<p><b>机票规则：</b>'+(state.pending.free?'从自家机场出发，机票免费。':'从他人机场出发，按当前报价付机票；目的地属于自己也不会免票。')+'飞抵不再次收目的地通行费。</p>'
+    +'<p><b>已发生费用（已扣通行费）：</b>'+(paid&&Number.isSafeInteger(paid.amount)?fmt(paid.amount):'本次资料未提供')+'</p>'
+    +'<p><b>下一步新增费用（机票）：</b>'+(state.pending.free?'从自家机场出发，新增机票 ￥0。':'选择下方目的地后才扣机票钱；选「不飞」新增支出 ￥0。目的地属于自己也不免票。')+'飞抵不再收目的机场通行费，不计入未实现航空分账。</p>'
     +'<p><b>结束本回合的远航开支：</b>'+fmt(expense?.enabled?expense.currentAmount:0)+(expense?.enabled?'（独立费用，免费航班也适用）':'（本局无新增远航开支）')+'</p>'
     +(expense?.preview?'<p>预告：第'+expense.preview.startsAtRound+'完整轮起 '+fmt(expense.preview.amount)+'</p>':'')+'</section>';
 }
@@ -1323,13 +1390,14 @@ function sendAction(action, callback, options = {}) {
     if (context && (game.ruleVersion !== 2 || latestState?.decision?.paused)) return;
     const attempt=++request.attempt;
     activeRequest=request;actionPending=true;document.body.classList.add('action-pending');
+    for(const b of $('modalBody').querySelectorAll('button'))if(b.getAttribute('onclick')?.includes('emitAct'))b.disabled=true;
     toast('操作已发送，等待服务器确认…');
     if(routeRequest){routeDraft.pendingRequest=request;routeDraft.status='submitting';routeDraft.error='';renderRouteChoice();}
     else if(context){stockContext.pendingRequest=request;stockContext.status='submitting';renderStock();}
     const finish = (result) => {
       if(request.attempt!==attempt)return;
       const released = activeRequest === request;
-      if(released){activeRequest=null;actionPending=false;document.body.classList.remove('action-pending');}
+      if(released){activeRequest=null;actionPending=false;document.body.classList.remove('action-pending');for(const b of $('modalBody').querySelectorAll('button'))if(b.getAttribute('onclick')?.includes('emitAct'))b.disabled=false;}
       if(!current())return;
       const res=result||{ok:false,error:'操作未确认',unconfirmed:true};request.finished=!res.unconfirmed;
       if(bankRequest===request&&!res.unconfirmed)bankRequest=null;
@@ -1389,6 +1457,11 @@ function appendLiquidationStocks(body,player,targetCash=0) {
   });
 }
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    if (!$('rulesModal').classList.contains('hidden')) { event.preventDefault(); hideOverlay('rulesModal'); return; }
+    if (!$('compactInfoModal').classList.contains('hidden')) { event.preventDefault(); hideOverlay('compactInfoModal'); return; }
+    if (typeof V3Experience !== 'undefined' && V3Experience.hasActiveTip()) { event.preventDefault(); V3Experience.dismissTip(false); return; }
+  }
   if (event.key !== 'Tab'||$('soundPanel')?.open) return;
   const overlay=[...document.querySelectorAll('.overlay:not(.hidden)')].filter(el=>!el.inert).sort((a,b)=>Number(window.getComputedStyle(b).zIndex)-Number(window.getComputedStyle(a).zIndex))[0];
   if (!overlay) return;
@@ -1473,36 +1546,41 @@ function renderPending() {
     case 'buy':
       if (isMe) {
         const city = game.cities[game.pending.cityId];
-        const poor = meP.cash < city.price;
+        const gap = Math.max(0, city.price - meP.cash);
+        const poor = gap > 0;
         const lapCap = (meP.lapBuys || 0) >= 4;
+        const afterCash = meP.cash - city.price;
         body.innerHTML = '<div class="card-tag">PROPERTY</div>'
-          + kv('地产名称', (city.country ? city.country + '·' : '') + game.pending.cityId)
-          + kv('当前价格', fmt(city.price), 'g')
-          + kv('当前租金', fmt(rentFor(city)))
+          + kv('地名', escapeHTML((city.country ? city.country + '·' : '') + game.pending.cityId))
+          + kv('地价（实付）', fmt(city.price), 'g')
+          + kv('当前基础租金', fmt(rentFor(city)))
           + kv('当前现金', fmt(meP.cash), poor ? 'r' : '')
-          + (!poor && !lapCap ? kv('购买后现金', fmt(meP.cash-city.price)) : '')
+          + (!poor && !lapCap ? kv('操作后现金', fmt(afterCash), afterCash < 10000 ? 'r' : 'g') : '')
+          + (poor ? kv('资金缺口', fmt(gap), 'r') : kv('资金缺口', fmt(0)))
           + kv('持有玩家', '无')
           + (poor
-            ? '<p class="hint">现金不足，无法直接购买。你可以募集资金（抵押/拆房凑够地价）或取消购买（进入拍卖）。</p>'
-              + '<div class="row"><button class="secondary" onclick="emitAct({type:\'buy_fundraise\',decision:\'start\'})">募集资金</button><button class="risk" onclick="emitAct({type:\'buy\',decision:\'pass\'})">取消购买</button></div>'
+            ? '<p class="hint">现金不足，无法直接购买。你可以募集资金（抵押/拆房/卖股凑够地价）或取消购买（进入拍卖）。</p>'
+              + '<div class="row"><button class="secondary" onclick="emitAct({type:\'buy_fundraise\',decision:\'start\'})">募集资金（差 ' + fmt(gap) + '）</button><button class="risk" onclick="emitAct({type:\'buy\',decision:\'pass\'})">取消购买（进入拍卖）</button></div>'
             : (lapCap
               ? '<p class="hint">本圈（起点到起点）已达 4 座房产上限（购买、拍卖与直接出售所得均计入，机场不限），本圈不能再获得城市。</p><div class="row"><button class="risk" onclick="emitAct({type:\'buy\',decision:\'pass\'})">放弃购买（进入拍卖）</button></div>'
-              : '<div class="row"><button class="risk" onclick="emitAct({type:\'buy\',decision:\'pass\'})">放弃购买</button><button class="positive" onclick="emitAct({type:\'buy\',decision:\'buy\'})">确认购买</button></div>'));
+              : '<p class="hint">放弃购买后，该城市将按规则进入拍卖流程。</p><div class="row"><button class="risk" onclick="emitAct({type:\'buy\',decision:\'pass\'})">放弃购买（进入拍卖）</button><button class="positive" onclick="emitAct({type:\'buy\',decision:\'buy\'})">确认购买 −' + fmt(city.price) + '</button></div>'));
         appendStockOwnershipNotice(body,game.pending.cityId);openModal('地产购买');
       }
       break;
     case 'buy_airport':
       if (isMe) {
-        const poor = meP.cash < 15000;
+        const gap = Math.max(0, 15000 - meP.cash);
+        const poor = gap > 0;
         body.innerHTML = '<div class="card-tag">AIRPORT</div>'
-          + kv('机场', game.pending.airportId)
-          + kv('购买价格', '￥15,000', 'g')
+          + kv('机场', escapeHTML(game.pending.airportId))
+          + kv('购买价格（实付）', '￥15,000', 'g')
           + kv('当前现金', fmt(meP.cash), poor ? 'r' : '')
-          + (!poor ? kv('购买后现金', fmt(meP.cash-15000)) : '')
+          + (!poor ? kv('操作后现金', fmt(meP.cash - 15000), meP.cash - 15000 < 10000 ? 'r' : 'g') : '')
+          + kv('资金缺口', fmt(gap), poor ? 'r' : '')
           + (poor
-            ? '<p class="hint">现金不足，无法直接购买。你可以募集资金（抵押/拆房凑够 15000）或取消购买。</p>'
-              + '<div class="row"><button class="secondary" onclick="emitAct({type:\'buy_fundraise\',decision:\'start\'})">募集资金</button><button class="risk" onclick="emitAct({type:\'buy_airport\',decision:\'pass\'})">取消购买</button></div>'
-            : '<div class="row"><button class="secondary" onclick="emitAct({type:\'buy_airport\',decision:\'pass\'})">放弃</button><button class="primary" onclick="emitAct({type:\'buy_airport\',decision:\'buy\'})">购买</button></div>');
+            ? '<p class="hint">现金不足，无法直接购买。你可以募集资金凑够 ￥15,000，或取消购买（机场保持无主，不进入拍卖）。</p>'
+              + '<div class="row"><button class="secondary" onclick="emitAct({type:\'buy_fundraise\',decision:\'start\'})">募集资金（差 ' + fmt(gap) + '）</button><button class="risk" onclick="emitAct({type:\'buy_airport\',decision:\'pass\'})">不买（保持无主）</button></div>'
+            : '<p class="hint">机场不计入每圈4城上限。不买则保持无主，直接结束本回合。</p><div class="row"><button class="secondary" onclick="emitAct({type:\'buy_airport\',decision:\'pass\'})">不买（保持无主）</button><button class="primary" onclick="emitAct({type:\'buy_airport\',decision:\'buy\'})">确认购买 −￥15,000</button></div>');
         openModal('购买机场');
       }
       break;
@@ -1541,23 +1619,28 @@ function renderPending() {
       if (isMe) {
         const city = game.cities[game.pending.cityId];
         const bq=game.self?.quotes.build[game.pending.cityId],dq=game.self?.quotes.demolish[game.pending.cityId];
-        const cost = bq?.finalAmount ?? Math.round(city.price * 0.6);
-        const refund = Number.isSafeInteger(dq?.finalAmount) ? -dq.finalAmount : Math.round(city.price * 0.36);
+        const cost = bq?.finalAmount ?? Math.round(city.price * (v3Rates().buildStandardPct / 100));
+        const refund = Number.isSafeInteger(dq?.finalAmount) ? -dq.finalAmount : Math.round(city.price * (v3Rates().buildStandardPct / 100) * 0.6);
         const canBuild = bq ? bq.ok : city.houseLevel < 4 && meP.cash >= cost;
         const canDemolish = city.houseLevel > 0;
+        const gap = Math.max(0, cost - meP.cash);
+        const nextRent = city.houseLevel < 4 ? rentFor({ ...city, houseLevel: (city.houseLevel || 0) + 1 }) : null;
         body.innerHTML = '<div class="card-tag">MY CITY</div>'
-          + kv('城市', (city.country ? city.country + '·' : '') + game.pending.cityId)
+          + kv('城市', escapeHTML((city.country ? city.country + '·' : '') + game.pending.cityId))
           + kv('房屋等级', (city.houseLevel || 0) + ' / 4')
-          + kv('建房费用', fmt(cost), 'g')
+          + kv('建房费用（实付）', fmt(cost), 'g')
+          + (nextRent !== null ? kv('标准租金变化', fmt(rentFor(city)) + ' → ' + fmt(nextRent)) : kv('当前标准租金', fmt(rentFor(city))))
           + (bq ? quoteExplanation(bq) : '')
           + (city.houseLevel > 0 ? kv('拆房返还', fmt(refund)) : '')
           + kv('当前现金', fmt(meP.cash), canBuild ? '' : 'r')
-          + (meP.cash<cost?kv('建房还差',fmt(cost-meP.cash),'r'):'')
+          + (city.houseLevel < 4 ? kv('操作后现金', fmt(meP.cash - cost), meP.cash < cost ? 'r' : 'g') : '')
+          + (gap > 0 && city.houseLevel < 4 ? kv('资金缺口', fmt(gap), 'r') : '')
+          + '<p class="hint">放弃后保留当前房级并结束本次建设决定。</p>'
           + '<div class="row">'
-          + '<button class="positive" ' + (canBuild ? '' : 'disabled title="现金不足或已满级"') + ' onclick="emitAct({type:\'respond_build\',decision:\'build\'})">建造 1 级（-' + fmt(cost) + '）</button>'
-          + (meP.cash<cost&&city.houseLevel<4&&!city.mortgaged?'<button class="secondary" onclick="openBank(true)">募集资金</button>':'')
+          + '<button class="positive" ' + (canBuild ? '' : 'disabled title="现金不足或已满级"') + ' onclick="emitAct({type:\'respond_build\',decision:\'build\'})">建造 1 级（−' + fmt(cost) + '）</button>'
+          + (gap>0&&city.houseLevel<4&&!city.mortgaged?'<button class="secondary" onclick="openBank(true)">募集资金（差 ' + fmt(gap) + '）</button>':'')
           + '<button class="secondary" ' + (canDemolish ? '' : 'disabled title="空地皮无法拆房"') + ' onclick="emitAct({type:\'respond_build\',decision:\'demolish\'})">'+(canDemolish?'拆除 1 级（+'+fmt(refund)+'）':'暂无房屋可拆')+'</button>'
-          + '<button class="secondary" onclick="emitAct({type:\'respond_build\',decision:\'pass\'})">放弃</button></div>';
+          + '<button class="secondary" onclick="emitAct({type:\'respond_build\',decision:\'pass\'})">放弃（不建设）</button></div>';
         openModal('建房 / 拆房');
       } else {
         const bp = playerById(game.pending ? game.pending.playerId : null);
@@ -1630,28 +1713,40 @@ function renderPending() {
       if (isMe) {
         const pend = game.pending;
         const owned = meP.cities.filter((id) => !game.cities[id].mortgaged);
+        const gap = Math.max(0, -meP.cash);
+        const totalClockNote = quickGame() && quickTimeAnchor ? '；整局总剩余时间见顶部倒计时（总时钟继续）' : '';
+        const raisableCity = owned.reduce((n, id) => n + mortgageValue(game.cities[id]), 0);
+        const raisableStock = Object.entries(game.stocks).reduce((n, [id, st]) => {
+          const h = st.holders[me.gameId] || 0;
+          if (!h) return n;
+          return n + (StockInvestmentView.enabled(game) ? StockInvestmentView.exit(game, id, h) : h * (st.price || 0));
+        }, 0);
+        const maxRaisable = raisableCity + raisableStock;
         body.innerHTML = '<div class="rescue-overview">'
-          + '<p class="rescue-identity"><b>需要自救：'+escapeHTML(meP.name)+'</b><span>'+escapeHTML(rescuePaymentReason(pend))+'</span><span>自救无时限：资金补足后继续，或主动放弃并破产。</span></p>'
-          + kv('当前还差',fmt(Math.max(0,-meP.cash)),meP.cash<0?'r':'g')
-          + kv('当前现金',fmt(meP.cash))
-          + '</div><details class="rescue-explanation"'+(layoutMode()==='landscape'?'':' open')+'><summary>本次欠款与自救方式说明</summary>'
-          + '<p class="hint">本次初始资金缺口 '+fmt(pend.due)+'；卖股、抵押或拆房后，当前还差按最新现金更新。</p>'
+          + kv('当前资金缺口（优先）', fmt(gap), gap > 0 ? 'r' : 'g')
+          + kv('当前可用现金', fmt(meP.cash), meP.cash < 0 ? 'r' : '')
+          + kv('预计可抵押/卖股筹款', fmt(maxRaisable))
+          + kv('筹足后剩余缺口', fmt(Math.max(0, gap - maxRaisable)), gap > maxRaisable ? 'r' : 'g')
+          + '<p class="rescue-identity"><b>需要自救：'+escapeHTML(meP.name)+'</b><span>'+escapeHTML(rescuePaymentReason(pend))+'</span><span>自救无独立倒计时，不会因超时自动变卖或破产'+totalClockNote+'。资金补足后继续，或主动放弃并破产。</span></p>'
+          + '</div><details class="rescue-explanation"'+(layoutMode()==='landscape'?'':' open')+'><summary>本次欠款与自救后果说明</summary>'
+          + '<p class="hint">本次初始资金缺口 '+fmt(pend.due)+'；卖股、抵押或拆房后，当前缺口按最新现金实时更新。</p>'
           + (pend.reason?'<p class="hint">债务来源：'+escapeHTML(pend.reason)+'</p>':'')
-          + '<p class="hint">金额：抵押 = 总价值 × 50%；直接出售 = 总价值 × 80%；拍卖流拍保底 = 总价值 × 50%。</p></details>';
+          + '<p class="hint">抵押 = 标准价值 × '+v3Rates().mortgageRatePct+'%（停租并按轮计息 5%）；直接出售 = 标准价值 × 80%（放弃产权）；拍卖保底 = 标准价值 × 50%。</p></details>';
         owned.forEach((id) => {
           const risk=ManagementEconomyView.assetRisk(game,id,fmt);if(risk)body.insertAdjacentHTML('beforeend','<p class="hint">'+escapeHTML(id+'：'+risk)+'</p>');
           const c = game.cities[id];
           const tv = cityTotalValue(c);
+          const mgAmt = mortgageValue(c);
           const sellAmt = Math.round(tv * 0.8);
           const floorAmt = Math.round(tv * 0.5);
-          body.innerHTML += '<div class="lrow" style="cursor:default;flex-wrap:wrap"><span class="nm">' + (c.country ? c.country + '·' : '') + id + '（价值 ' + fmt(tv) + '，房 ' + (c.houseLevel || 0) + '）</span>'
-            + '<button class="secondary" onclick="emitAct({type:\'rescue_mortgage\',cityId:\'' + id + '\'})">抵押 +' + fmt(mortgageValue(c)) + '</button>'
+          body.innerHTML += '<div class="lrow" style="cursor:default;flex-wrap:wrap"><span class="nm">' + escapeHTML((c.country ? c.country + '·' : '') + id) + '（价值 ' + fmt(tv) + '，房 ' + (c.houseLevel || 0) + '）</span>'
+            + '<button class="secondary" onclick="emitAct({type:\'rescue_mortgage\',cityId:\'' + id + '\'})">抵押 +' + fmt(mgAmt) + '（余缺 ' + fmt(Math.max(0, gap - mgAmt)) + '）</button>'
             + (c.houseLevel > 0 ? '<button onclick="emitAct({type:\'rescue_demolish\',cityId:\'' + id + '\'})">拆房 +' + fmt(demolitionRefund(id)) + '</button>' : '')
             + '<button class="risk" onclick="emitAct({type:\'sell_city\',cityId:\'' + id + '\',mode:\'direct\',context:{type:\'self_rescue\',playerId:\'' + me.gameId + '\',due:' + pend.due + '}})">出售 +' + fmt(sellAmt) + '</button>'
             + '<button class="risk" onclick="emitAct({type:\'sell_city\',cityId:\'' + id + '\',mode:\'auction\',context:{type:\'self_rescue\',playerId:\'' + me.gameId + '\',due:' + pend.due + '}})">拍卖保底 +' + fmt(floorAmt) + '</button></div>';
         });
         appendLiquidationStocks(body,meP);
-        body.insertAdjacentHTML('beforeend','<div class="row"><button class="risk solid" onclick="emitAct({type:\'rescue_done\'})">放弃自救并破产</button></div>');
+        body.insertAdjacentHTML('beforeend','<div class="row"><button class="risk solid" onclick="emitAct({type:\'rescue_done\'})">放弃自救并破产（不可撤销）</button></div>');
         openModal('自救');
       }
       break;
@@ -1798,12 +1893,17 @@ function syncRoomModeCards() {
       input.onchange = () => selectV3Profile(p.profileId, p.gameMode);
       const span = document.createElement('span');
       const title = document.createElement('strong');
-      title.textContent = p.label + (p.trial ? '（试用）' : '');
+      const meta = typeof V3Experience !== 'undefined' ? V3Experience.profileMeta(p.profileId) : null;
+      title.textContent = p.label + (p.trial ? '（受控试玩）' : '');
       const d1 = document.createElement('small');
-      d1.textContent = p.durationMs ? (Math.round(p.durationMs / 60000) + '分钟 · 到时封盘') : '无整局时限 · 分档补贴';
+      d1.textContent = meta ? `${meta.durationLabel} · ${meta.winLabel}` : (p.durationMs ? (Math.round(p.durationMs / 60000) + '分钟 · 到时封盘') : '无整局时限 · 分档补贴');
       const d2 = document.createElement('small');
-      d2.textContent = p.durationMs ? '提前唯一存活或净资产排名' : '最后存活者获胜';
+      d2.textContent = meta ? `${meta.audience}` : (p.durationMs ? '提前唯一存活或净资产排名' : '最后存活者获胜');
+      const d3 = document.createElement('small');
+      d3.className = 'mode-card-rates';
+      d3.textContent = meta ? `租金池 ${meta.rentalPoolLabel} · 银行池 ${meta.bankPoolLabel} · ${meta.exitLabel}` : '';
       span.append(title, d1, d2);
+      if (d3.textContent) span.append(d3);
       lbl.append(input, span);
       v3Box.appendChild(lbl);
     }
@@ -1856,8 +1956,8 @@ function syncLobbyControls() {
   $('roomMode').disabled=!ready || !lastRoomState || !isHost || running;
   $('roomMode').value=lastRoomState?.gameMode||'normal';
   syncRoomModeCards();
-  const profileDesc=curProfile==='speed_s15'?'极速试玩 S15：15分钟封盘，租金按0/3/8/12分钟分档100/110/130/150%，单层45%、95%普通退出。':curProfile==='quick_qb'?'快速模式 QB：30分钟封盘，固定10%银行股息池，保留45/20/60秒决策窗口。':curProfile==='classic_g'?'经典模式 G：无整局时限，银行股息池按轮次30%→25%→15%→10%。':null;
-  $('modeDescription').textContent=profileDesc||($('roomMode').value==='quick'?'快速模式：从正式开局起计时30分钟；到时停止新操作，结清分红，按资产减抵押本金和利息后的净资产排名。':'普通模式：保持原回合节奏，最后存活者获胜。');
+  const profileDesc = typeof V3Experience !== 'undefined' && curProfile ? V3Experience.modeDescription(curProfile, $('roomMode').value) : (curProfile==='speed_s15'?'极速试玩 S15：15分钟封盘，租金按0/3/8/12分钟分档100/110/130/150%，单层45%、95%普通退出。':curProfile==='quick_qb'?'快速模式 QB：30分钟封盘，固定10%银行股息池，保留45/20/60秒决策窗口。':curProfile==='classic_g'?'经典模式 G：无整局时限，银行股息池按轮次30%→25%→15%→10%。':null);
+  $('modeDescription').textContent = profileDesc || (typeof V3Experience !== 'undefined' ? V3Experience.modeDescription(null, $('roomMode').value) : ($('roomMode').value==='quick'?'快速模式：从正式开局起计时30分钟；到时停止新操作，结清分红，按资产减抵押本金和利息后的净资产排名。':'普通模式：保持原回合节奏，最后存活者获胜。'));
   for (const [id, event, label, waiting] of [
     ['btnCreate', 'createRoom', '创建房间', '正在创建…'],
     ['btnJoin', 'joinRoom', '加入房间', '正在加入…'],
@@ -1946,6 +2046,7 @@ function setupLobby() {
   $('btnStockAssets').onclick = openAssetOverview;
   $('btnResumeStock').onclick = resumeStockView;
   $('btnRules').onclick = openContextRules;
+  if ($('btnGuide')) $('btnGuide').onclick = () => { openRulesTopic('turn', 'onboarding'); };
   $('btnModalRules').onclick = openContextRules;
   $('btnStockRules').onclick = ()=>openRulesTopic('stocks');
   $('btnRulesClose').onclick = () => hideOverlay('rulesModal');
@@ -2007,9 +2108,19 @@ socket.on('roomState', (rs) => {
     else if (p.kind==='bot') badge += ' <span class="badge">电脑 · 标准</span>';
     else if (!p.connected) badge += ' <span class="badge off">已离线</span>';
     else badge += ' <span class="dot on"></span>';
+    if (rs.profileId && p.kind !== 'bot' && p.id !== rs.hostId) {
+      const pReady = (p.readyRevision ?? -1) === (rs.settingsRevision || 0);
+      badge += pReady ? ' <span class="badge ready">已准备</span>' : ' <span class="badge off">待准备</span>';
+    }
     return '<li>' + escapeHTML(p.name) + badge + (p.kind==='bot'&&rs.hostId===socket.id?'<button class="textbtn" data-remove-bot="'+p.id+'">移除</button>':'')+'</li>';
   }).join('') + '<li class="slot">等待玩家加入…</li>';
   syncLobbyControls();
+  if (!rs.started && typeof V3Experience !== 'undefined') {
+    V3Experience.showTip('lobby', {
+      dedupeKey: 'lobby|' + rs.roomCode,
+      summary: '目标是在开局前看懂时长与胜负，付款前算清余额。' + V3Experience.buildLobbyIntroText(rs),
+    });
+  }
   $('roomHint').textContent = rs.started ? '' : rs.players.length < 2 ? '添加电脑玩家或邀请朋友后，即可开始游戏' : rs.hostId !== socket.id ? '等待房主开始游戏' : '玩家已加入，可以开始游戏';
   if (!rs.started) show('view-room');
 });
@@ -2166,12 +2277,14 @@ function renderGameOver() {
 }
 function renderQuickGameOver(){
   const mins=game?.rules?.durationMs?Math.round(game.rules.durationMs/60000):30;
-  const result=game.quickResult,reason={time_limit:mins+'分钟到时封盘',normal:'最后存活者获胜',disband:'房主提前解散',idle_timeout:'无人在线，房间清理'}[result.reason]||'对局结束';
+  const result=game.quickResult,reason={time_limit:mins+'分钟到时封盘',normal:'提前胜出（最后存活者获胜）',disband:'房主提前解散',idle_timeout:'无人在线，房间清理'}[result.reason]||'对局结束';
   const winners=result.winnerIds.map(id=>escapeHTML(playerById(id)?.name||id)).join('、');
-  const modeCap=game?.rules?.shortLabel|| (mins===15?'极速试玩':'快速模式');
-  $('modalBody').innerHTML='<div class="winner-box">'+awardArt(result.winnerIds.length)+'<div class="cap">'+escapeHTML(modeCap)+' · '+reason+'</div><div class="name">'+(winners||'无存活玩家')+'</div><p>'+(result.winnerIds.length>1?'并列第一 · ':'')+'用时 '+Math.floor(result.elapsedMs/60000)+'分'+Math.floor(result.elapsedMs/1000%60)+'秒</p></div>'
-    +'<table class="rank"><tr><th>名次</th><th>玩家</th><th>最终净资产</th></tr>'+result.ranking.map(p=>'<tr><td>'+p.rank+'</td><td>'+escapeHTML(playerById(p.playerId)?.name||p.playerId)+(p.alive?'':'（已出局）')+'</td><td>'+fmt(p.netAssets)+'</td></tr>').join('')+'</table>'
-    +result.ranking.map(p=>'<details class="net-details"><summary>'+escapeHTML(playerById(p.playerId)?.name||p.playerId)+' · 资产与负债明细</summary>'+netSummaryHTML(p.summary)+'</details>').join('')
+  const modeCap=game?.rules?.shortLabel||(mins===15?'极速试玩 S15':'快速模式');
+  const earlyNote=result.reason==='normal'&&Number.isFinite(result.elapsedMs)&&game?.rules?.durationMs&&result.elapsedMs<game.rules.durationMs?' · 截止前提前胜出':'';
+  const tieNote=result.winnerIds.length>1?'<strong>并列第一（'+result.winnerIds.length+'位共同获胜）</strong> · ':'';
+  $('modalBody').innerHTML='<div class="winner-box">'+awardArt(result.winnerIds.length)+'<div class="cap">'+escapeHTML(modeCap)+' · '+escapeHTML(reason)+escapeHTML(earlyNote)+'</div><div class="name">'+(winners||'无存活玩家')+'</div><p>'+tieNote+'本局上限 '+mins+' 分钟 · 实际用时 '+Math.floor(result.elapsedMs/60000)+'分'+Math.floor(result.elapsedMs/1000%60)+'秒</p></div>'
+    +'<table class="rank"><tr><th>名次</th><th>玩家</th><th>最终净资产</th></tr>'+result.ranking.map(p=>'<tr><td>'+p.rank+(result.winnerIds.includes(p.playerId)&&result.winnerIds.length>1?'（并列）':'')+'</td><td>'+escapeHTML(playerById(p.playerId)?.name||p.playerId)+(p.alive?'':'（已出局）')+'</td><td class="mono">'+fmt(p.netAssets)+'</td></tr>').join('')+'</table>'
+    +result.ranking.map(p=>'<details class="net-details" open><summary>'+escapeHTML(playerById(p.playerId)?.name||p.playerId)+' · 资产与抵押负债明细（可核对）</summary>'+netSummaryHTML(p.summary)+'</details>').join('')
     +'<details class="net-details"><summary>未成交事项与清算</summary><p>已成立费用及成交保留；未确认事项取消。</p>'+result.cancelled.map(c=>'<p>'+escapeHTML(c.type)+(c.cityId?' · '+escapeHTML(c.cityId):'')+'：已取消</p>').join('')+'<p>已破产城市归银行：'+escapeHTML(result.clearedCityIds.join('、')||'无')+'</p></details>'
     +recordEconomySummary(lastRecord)+'<div class="btnrow"><button class="secondary" onclick="returnToRoom()">返回房间页</button>'+(lastRecord?'<button class="secondary" onclick="openReplay()">回放对局</button><button class="secondary" onclick="downloadRecord()">下载对局数据</button>':'<span class="hint">等待对局记录…</span>')+(roomHostId===socket.id?'<button class="primary" onclick="startSelectedGame()">重新开始新对局</button>':'')+'</div>';
   openModal('对局结束');
@@ -2274,7 +2387,14 @@ function openContextRules(){
   openRulesTopic('turn');
 }
 function openRulesTopic(topic,anchor){
-  buildRules();showOverlay('rulesModal');const section=$('rules-topic-'+topic);if(section){section.open=true;const target=anchor?$('rules-anchor-'+anchor)||section:section;target.scrollIntoView({block:'start'});target.tabIndex=-1;target.focus({preventScroll:true});}
+  buildRules();showOverlay('rulesModal');
+  const body=$('rulesBody');
+  for(const btn of body.querySelectorAll('[data-guide-topic]')){
+    btn.onclick=()=>{if(typeof V3Experience!=='undefined'){hideOverlay('rulesModal');V3Experience.showTip(btn.dataset.guideTopic,{force:true,expanded:true,dedupeKey:'manual|'+btn.dataset.guideTopic});}};
+  }
+  const resetBtn=$('btnGuideReset');
+  if(resetBtn)resetBtn.onclick=()=>{if(typeof V3Experience!=='undefined'){V3Experience.resetTips();toast('已重置教学提示进度');openRulesTopic('turn','onboarding');}};
+  const section=$('rules-topic-'+topic);if(section){section.open=true;const target=anchor?$('rules-anchor-'+anchor)||section:section;target.scrollIntoView({block:'start'});target.tabIndex=-1;target.focus({preventScroll:true});}
 }
 function organizeRules() {
   const root=$('rulesBody'),context=rulesContext(game);
@@ -2293,17 +2413,22 @@ function organizeRules() {
   const add=(id,html)=>{const body=document.createElement('div');body.innerHTML=html;if(/<b>置业扶持/.test(html))body.id='rules-anchor-support';if(/<b>(回合经营|每回合主动经营|主动经营)：/.test(html))body.id='rules-anchor-management';content[id].append(body);};
   add('turn','<p>个人回合是一次轮到本人行动；个人圈是本人实际完成起点结算到下一次起点结算；完整轮是该轮参与的存活玩家各完成个人回合，监狱和极地跳过也算。股票、拍卖和自救等待不提前推进完整轮。首圈购置限制要求所有存活玩家完成一次环球行程。</p>');
   const isS15Rule=game?.rules?.profileId==='speed_s15';
+  const compareHtml=typeof V3Experience!=='undefined'?V3Experience.modeComparisonHTML(game?.rules?.profileId||null):'';
   const modeRuleHtml=isS15Rule
-    ?'<p><b>极速试玩 15 分钟（S15）：</b>从正式开局起计时15分钟，到时立即封盘。租金按0/3/8/12分钟分档100%/110%/130%/150%（替代地区租金新闻），单层建房45%、远程125/150/175/200%，股票租金实分30%、银行追加15%、普通回购95%。个人决策窗口：掷骰前12秒、购地/机场/建房10秒、拍卖8秒、自救无独立时限。提前出现最后存活者则提前结束。</p>'
-    :'<p><b>两种模式：</b>房主在开局前选择。普通模式以最后存活者获胜；快速模式从正式开局（包括初始选择）起计时30分钟，到时立即封盘。快速模式股票窗口60秒，转让确认及其他一般决定20秒，自救没有独立时限，初始同步选择及后续路线选择60秒；有限时决定不超过整局剩余时间，自救期间整局30分钟计时仍继续。提前出现最后存活者则提前结束。</p>';
-  add('turn',modeRuleHtml+'<p>快速封盘取消未成交的订单、购买、建设、拍卖和转让，不再执行未完成的掷骰或选择；已成交的操作保留。按原规则结清分红，按现金、地产、机场、股票及待结算收益，减抵押本金和累计利息后的净资产排名。相同净资产并列，破产玩家按实际出局顺序排在存活者之后。资产估值不是可支付现金。</p>');
+    ?'<p><b>当前对局 · 极速试玩 15 分钟（S15）：</b>从正式开局起计时15分钟，到时立即封盘。租金按0/3/8/12分钟分档100%/110%/130%/150%（替代地区租金新闻），单层建房45%、远程125/150/175/200%（冷却1圈），股票租金实分30%、银行追加15%、普通回购95%、清算50%。个人决策窗口：掷骰前12秒、购地/机场/建房10秒、拍卖8秒、自救无独立时限。提前出现最后存活者则提前结束。</p>'
+    :'<p><b>三种 V3 模式对照（以及旧版兼容）：</b>经典 G 无整局时限（银行股息池 30%→25%→15%→10%）；快速 QB 30 分钟封盘（固定银行池 10%、租金实分 20%、普通回购 90%）；极速试玩 S15（白名单试验房）15 分钟封盘（固定银行池 15%、租金实分 30%、普通回购 95%、租金 0/3/8/12 分 100/110/130/150%）。股息池比例按整城 10 股分摊，不等同单股回款。自救期间无独立自动清算时限，限时局总时钟继续。</p>';
+  add('turn',modeRuleHtml+compareHtml+'<p>快速封盘取消未成交的订单、购买、建设、拍卖和转让，不再执行未完成的掷骰或选择；已成交的操作保留。按原规则结清分红，按现金、地产、机场、股票及待结算收益，减抵押本金和累计利息后的净资产排名。相同净资产并列，破产玩家按实际出局顺序排在存活者之后。资产估值不是可支付现金。</p>');
+  if(typeof V3Experience!=='undefined')add('turn',V3Experience.renderGuideSectionHTML(lastRoomState));
   add('bank','<p>购买城市或机场缺现金时可进入募资，按股数卖股、抵押或拆房凑足后手动确认购买；取消城市购买会拍卖，取消机场购买结束回合，已成交卖股的现金保留。筹资不重置倒计时。抵押利息按原座位轮转计算，和资讯完整轮次独立。</p>');
   if(game?.propertySupportRevision==='property-support-v2')add('property','<p><b>置业扶持 · 预算选购：</b>默认隐藏机制。购地解锁后，从未拥有城市者连续6个有效正常掷骰回合没有可负担机会，在下一次本人正常掷骰前私有弹窗提醒。整局一次，可用自己的现金原价选择一座或多座银行城市，总价不超过20,000，仍受现金及本圈剩余四城额度限制。允许混合组合，成功统一购买后剩余预算不结转。纽约与上海默认排除，只有其他城市全部当前有主后才开放未售纽约/上海。取消或缺条件保留资格，不新增倒计时，不耗主动经营次数；普通购地、拍卖或受让取得城市后资格永久结束。</p>');
   else if(game?.propertySupportRevision==='property-support-v1')add('property','<p><b>置业扶持：</b>购地解锁后，从未拥有城市者连续6个正常掷骰回合没有可负担购地机会，下次掷骰前可从最多3座低价银行城市中原价购买1座，整局一次。拒绝可负担机会归零；监狱掷骰、跳过和飞行不计。取消或缺现金、库存、圈额度保留资格；曾通过购买、拍卖或受让得到城市后永久失去资格。仍计入每圈4城额度，与主动经营次数独立。</p>');
   if(TurnExperienceView.enabled(game))add('property','<p><b>回合体验：</b>正常待掷骰最多经营一项，也可直接掷骰；直接掷骰会在同一次成功操作中放弃本回合未用机会。关闭查看保留机会，放弃经营只影响本回合。经营只在安全时点自动提醒一次；股票仍独立，不消耗经营机会。最近经营与分红仅列真实已提交的结果，不是全部现金流水；订单返本金、利润和资讯奖分列，竞争名义附加不是个人净利润，股票含估值变化不是已实现利润。</p>');
   if(game?.activeManagementRevision==='active-management-v3')add('property','<p><b>回合经营：</b>正常回合有可执行项目才自动显示经营选择。第一圈、无标的或全部不可执行时不自动弹窗，可直接掷骰。有项目时先经营一项或点击放弃经营再掷骰；关闭查看仅收起窗口，底栏可继续。放弃不扣钱，本回合不能再经营。超时默认放弃并掷骰，不自动投资。普通90秒/快速45秒与掷骰共享。促销、买股、建设费用与12项强化沿用当前显示的真实报价。</p>');
   if(game?.businessMissionRevision)add('property','<section id="rules-anchor-tasks"><h4>自愿经营任务</h4><p>每圈最多接受一个，进行中或持券时不能再接；两次经过起点内完成。建设实践只计接受后的普通落点建房；航线探索只计接受后的实际付费航班，完成后现金须至少6000。奖励券两圈内自动用于对应费用，建房券10%、机票券20%、各最高1000，遵守费用总优惠上限和远程建设150%底价；实际优惠为零不消耗券，失败不完成任务。放弃不退回本圈机会，出局或封盘清除任务和券。</p></section>');
-  if(ManagementEconomyView.enabled(game))add('property',"<p><b>回合经营：</b>正常掷骰前可执行订单、远程建设或商业竞争中的一项；允许放弃，关闭查看保留机会。无项目不自动弹；仍与掷骰共用原时限。</p><p><b>经营订单：</b>自有非抵押城市或自有机场，每本人圈一单、同时一单。预付基础价格10%，最低1000、最高2000；基础净利等于预付。下次本人回合领25%利润，再下次返全部本金和余利。实际每笔订单资讯奖励10%最高150，未领不补，最高含资讯净利2200。抵押、产权变更、出局或封盘取消未付本金与尾款；已收不追回。</p><p><b>远程建设：</b>目标一至四级支付标准建房费150%/200%/300%/350%，优惠后最低150%；成功后再过本人起点3次，不能连续同城。正常落地建设不清冷却或同城限制。</p><p><b>商业竞争：</b>同洲至少两名基本合格者才开放。每四完整轮一期，本报名轮末开标；每人每期/本人圈各一次，只投一个地区一座自有非抵押城市，暗价100–3000、步长100。提交耗回合经营机会，现金不冻结，不能改价/撤回；开标时再验现金与产权。最高有效价胜，同价优先非最近赢家，仍多人随机；空期保留赢家历史，一份有效报名也可中标。</p><p>优势下一轮起有效四完整轮、最多两笔真实他人租金，按标准基租附加15%、每笔最多3000，与资讯相加再算原减免和股息；全期名义上限6000不等于本人净收入。0/1/2次净额按当前快照顺序计算，不保证到访。产权变更、抵押、出局到期终止不退款；未开标封盘不扣，已付费用和未赚收益不补，优势不增加估值。股票继续独立按租金20%与银行40%分红。</p>");
+  if(ManagementEconomyView.enabled(game)){
+    const rr=v3Rates(),bankText=rr.bankPct===null?'分档30%/25%/15%/10%':(rr.bankPct+'%');
+    add('property',"<p><b>回合经营：</b>正常掷骰前可执行订单、远程建设或商业竞争中的一项；允许放弃，关闭查看保留机会。无项目不自动弹；仍与掷骰共用原时限。</p><p><b>经营订单：</b>自有非抵押城市或自有机场，每本人圈一单、同时一单。预付基础价格10%，最低1000、最高2000；基础净利等于预付。下次本人回合领25%利润，再下次返全部本金和余利。实际每笔订单资讯奖励10%最高150，未领不补，最高含资讯净利2200。抵押、产权变更、出局或封盘取消未付本金与尾款；已收不追回。</p><p><b>远程建设：</b>目标一至四级支付标准建房费"+rr.remotePct.join('%/')+"%，优惠后最低"+rr.floorPct+"%；成功后再过本人起点"+rr.cooldownLaps+"次，不能连续同城。正常落地建设不清冷却或同城限制。</p><p><b>商业竞争：</b>同洲至少两名基本合格者才开放。每四完整轮一期，本报名轮末开标；每人每期/本人圈各一次，只投一个地区一座自有非抵押城市，暗价100–3000、步长100。提交耗回合经营机会，现金不冻结，不能改价/撤回；开标时再验现金与产权。最高有效价胜，同价优先非最近赢家，仍多人随机；空期保留赢家历史，一份有效报名也可中标。</p><p>优势下一轮起有效四完整轮、最多两笔真实他人租金，按标准基租附加15%、每笔最多3000，与资讯相加再算原减免和股息；全期名义上限6000不等于本人净收入。0/1/2次净额按当前快照顺序计算，不保证到访。产权变更、抵押、出局到期终止不退款；未开标封盘不扣，已付费用和未赚收益不补，优势不增加估值。股票继续独立按租金"+rr.rentalPct+"%与银行"+bankText+"分红。</p>");
+  }
   if(!StockInvestmentView.enabled(game)&&game?.activeManagementRevision==='active-management-v4')add('property','<p><b>回合经营：</b>每个正常回合最多一项，可主动放弃，超时默认放弃并掷骰；无项目不自动弹窗，关闭查看保留选择，普通90秒/快速45秒与掷骰共享。三路线先选类型，再选目标确认。</p><p><b>远程建设：</b>每次升一级，按目标房级收标准建房费150%/200%/300%/350%，优惠合计最多30个百分点，实付最低150%；零优惠不耗次数。成功后需本人经过起点3次，且不能连续建设同一城；等待、普通建房、换机遇、城市买卖均不重置。仅有一城时首次之后可继续普通落点建设。</p><p><b>经营订单：</b>自有非抵押城市或自有机场，每个人圈最多一单、同时一单；预付基础价格10%最高1000，后续两次本人回合开始各收12%最高1500。产权变化、城市抵押、出局或封盘取消未付收入，不退预付款，未付收入不计资产。</p><p><b>主动买股：</b>一城1–4股免手续费，无新增圈购股额度，仍守全城20股与城主4股。只对本圈主动买入且仍持有股份的正常起点基础股息另奖30%，本圈最高1500；本人下一次起点结算完后过期。卖出或转让优先消减奖励股份，受让者不继承，清算/转让派息/封盘不发该奖；与稳健股息各按基础现金股息独立计算，不保证本金和收益。</p>');
   if(game?.activeManagementRevision==='active-management-v2')add('property','<p><b>每回合主动经营：</b>正常掷骰前，有合法可负担项目必须完成一项；全部不可执行则放行。先选促销/买股/建设，再选城市确认。普通90秒、快速45秒与掷骰共享；超时按最低支出经营并掷骰。促销费地价3%最高600，当前及后续3完整轮内，完成他人付租另奖地价10%最高1500、最多3次，同时一个活动；无客流无奖励，抵押/转让/出局/封盘取消且不退费。主动买股1–2股、1%手续费，无圈额度，守市场20股/城主4股。远程建设标准建房费115%，优惠合计最多减30个百分点，最高4级。取消及返回不耗次数，失败以服务端新报价为准。</p>');
   if(game?.activeManagementRevision==='active-management-v1')add('property','<p><b>主动经营：</b>正常掷骰前可成功执行促销、主动买股或远程建设中的1项，取消、失败不耗次数，掷骰可直接跳过。促销费为地价4%最高800；当前及下一完整轮内，每次实际完成他人正额租金获得银行奖励地价8%最高1200，最多2次，每圈启动一次、同时一个活动。欠租偿清才奖；抵押、产权变化、出局、到期或封盘结束活动，不退款，奖金不进入分红池。主动买股一次一城1–2股，整笔手续费1%，每圈最多4股、同城2股，原起点窗口额度独立。远程建设支付标准建房费145%，所有优惠最多减10个百分点；H1每圈一次提供10个百分点优惠。原落点建设费用保持。</p>');
@@ -2357,7 +2482,7 @@ function buildRules() {
     + '<p><b>回合：</b>掷单个骰子（1–10，洗牌袋机制：1–10 各一张洗乱入袋，每 10 次掷骰各点数恰好出现一次、顺序随机，避免连出重复点数）。落点按格触发事件；主行动 90 秒、子流程 60 秒，超时自动执行默认动作。</p>'
     + '<p><b>起点结算：</b>跨过/停在起点按顺序：① 获得 10000 并计算名下城市股息 ② 开放一次股票交易窗口 ③ 若为跨过则继续结算落点事件。</p>'
     + '<p><b>地产与收租：</b>20 城分五大洲（非洲/大洋洲/欧洲/美洲/亚洲）。租金 = 地价 ×（30% + 30%×房屋等级）：0 级 30%、每级 +30%、4 级 150%；地价 ≥15000 的城市满级租金再 +10%（165%）。经过无主城可购买（支付地价）或放弃（进入拍卖）。第一轮（每个玩家从起点出发后回到起点一次）结束前不能购买房产与机场；每圈（起点到起点）限购 4 座城市（机场不限；购买、拍卖与直接出售所得均计入）。购买/获得城市后需再次到达该城市才能建房；经过自有城可建/拆 1 级；抵押中的城市不收租。</p>'
-    + '<p><b>建房与拆房：</b>标准建房费用为地价 × 60%，最高 4 级。建设优惠、标准化施工与连锁经营按原费用计算、依次截取，总减免最多 30%。拆房返还最后一级实际建房费用的 60%，转手后仍沿用原实付成本。地产估值与抵押额度按标准价值计算。</p>'
+    + '<p><b>建房与拆房：</b>标准建房费用为地价 × '+v3Rates().buildStandardPct+'%（经典 G / 快速 QB 为 60%，极速试玩 S15 为 45%），最高 4 级。建设优惠、标准化施工与连锁经营按原费用计算、依次截取，总减免最多 30%。拆房返还最后一级实际建房费用的 60%，转手后仍沿用原实付成本。地产估值与抵押额度按标准价值计算。</p>'
     + '<p><b>抵押与赎回：</b>抵押金 = 城市总价值 × 50%，抵押城市数量不限，同一城市不可重复抵押；每轮 5% 利息；抵押可随时进行（竞拍中除外）。本人正常回合掷骰前，可在银行、资产总览或城市详情偿还本金与累计利息，赎回任意自有抵押城市，无需落到该城市；恢复收租、保留产权及房屋，建设仍遵守原规则。现金不足或处理其他决定时不能赎回，查看及赎回不重置倒计时。破产时未赎回的抵押城市归银行。</p>'
     + '<p><b>城市交易：</b>直接出售——成交价 = 城市总价值，整城售予一名玩家，卖家得 80%、银行提成 20%。拍卖——起拍价 = 总价值 × 75%，每次加价至少 1000，参与玩家掷骰定顺序、轮流加价，最高出价者可随时结束拍卖按当前价成交；其余全放弃时最高出价者获得城市及全部房产；拍卖与直接出售所得均计入每圈 4 座上限，已达上限的玩家不能出价/购买；破产拍卖所得归银行、流拍归银行；自愿出售仅在起点执行（资金不足自救除外）；多城同时拍卖按棋盘格号从小到大。</p>'
     + '<p><b>机场：</b>15000购买，不计入城市圈限购，首圈结束前不可购买。从自己的机场出发，通行费与机票均为0；落到他人机场先付3000×该城主拥有机场数，再选择按最短距离×500及实际优惠付机票。免费条件取决于出发机场，飞往自己的目的机场也不免票。飞抵不再收目的机场通行费、不购买无主机场、不触发起点；飞行或不飞后按原规则结束回合，后期远航开支另计。</p>'
@@ -2380,7 +2505,7 @@ function buildRules() {
     + '</ul></div>'
     + '<h4>机会卡图鉴（40 张）</h4>'
     + groups.map((g) => '<div class="rules-group"><b>' + g.title + '</b><ul>' + g.items.map((i) => '<li>' + i + '</li>').join('') + '</ul></div>').join('');
-  if(game?.routeRevision==='opportunity-routes-v1')$('rulesBody').innerHTML+='<p><b>经营机遇 · 调整路线：</b>'+(game.gameMode==='normal'?'原三次初始同步机遇完成后，以本人真实起点结算为基准，每完成3圈获得一次后续机会。等待中的机会合并，不补领旧门槛。':'初始机遇按正式开局第0、5、10分钟依序进入；后续第15、22分钟各一份，等待安全交接。第28分钟取消未打开机会，第30分钟由快速核心封盘。')+'在本人掷骰前处理，一回合最多一次。三选一，满三项须选旧项替换；可以主动跳过，后续不提供换组。'+'个人60秒'+'，到时保留原路线并消耗机会。新项只影响之后，本圈已用额度、机场领奖、应急资金领取和实际建房成本保留；初始共享60秒、超时选择最左项。应急资金本局仅领一次'+(['active-management-v2','active-management-v3','active-management-v4'].includes(game?.activeManagementRevision)?10000:6000)+'，初始全员结算、后续本人确认成功后到账。</p>';
+  if(game?.routeRevision==='opportunity-routes-v1')$('rulesBody').innerHTML+='<p><b>经营机遇 · 调整路线：</b>'+(typeof V3Experience!=='undefined'?V3Experience.routeScheduleText(game):(game.gameMode==='normal'?'原三次初始同步机遇完成后，以本人真实起点结算为基准，每完成3圈获得一次后续机会。等待中的机会合并，不补领旧门槛。':'初始机遇按正式开局第0、5、10分钟依序进入；后续第15、22分钟各一份，等待安全交接。第28分钟取消未打开机会，第30分钟由快速核心封盘。'))+'在本人掷骰前处理，一回合最多一次。三选一，满三项须选旧项替换；可以主动跳过，后续不提供换组。'+'个人60秒'+'，到时保留原路线并消耗机会。新项只影响之后，本圈已用额度、机场领奖、应急资金领取和实际建房成本保留；初始共享60秒、超时选择最左项。应急资金本局仅领一次'+(['active-management-v2','active-management-v3','active-management-v4'].includes(game?.activeManagementRevision)?10000:6000)+'，初始全员结算、后续本人确认成功后到账。</p>';
   organizeRules();
 }
 
@@ -2742,7 +2867,7 @@ function openCityDetail(cityId) {
     + kv('房屋等级', (c.houseLevel || 0) + ' 级')
     + kv('标准租金', fmt(c.standardRent ?? rentFor(c)))
     + (rq?.ok ? kv('资讯调整后租金',fmt(rq.income))+(c.ownerId!==me.gameId?quoteExplanation(rq)+'<p class="hint">个人租金减免由银行补足，城市仍按资讯调整后的租金入账。</p>':'') : '')
-    + kv('标准升级费用', fmt(Math.round(c.price * 0.6)))
+    + kv('标准升级费用', fmt(Math.round(c.price * (v3Rates().buildStandardPct / 100))))
     + (bq?quoteExplanation(bq):'')
     + kv('抵押价值', fmt(mortgageValue(c)))
     + (c.mortgaged ? kv('累计利息', fmt(c.mortgageInterest || 0), 'r') : '')
@@ -2830,29 +2955,35 @@ socket.on('gameState', (state) => { if (state && state.phase === 'trade_confirm'
 function appendStockOwnershipNotice(body,id){const q=game.self?.stockOwnershipPreviews?.[id];if(!q)return;const p=document.createElement('p');p.className='hint stock-ownership-notice';p.textContent='取得该城市后，超出城主2股上限的'+q.shares+'股将由银行回收，当前合计到账'+fmt(q.bankProceeds)+'；产权取得前报价变化时以最新预览为准。';body.insertBefore(p,body.querySelector(':scope>.row'));}
 function renderInvestmentMarket(){
  const data=game.self.stockInvestment,trade=stockReady()&&stockViewMode!=='market',preview=stockPreview(game,me.gameId,trade?stockDraft:{}),target=$('stockList'),key=stockDisplayKey(),same=stockRenderKey===key,scroll=target.scrollTop,next=document.createElement('div');
+ const rr=v3Rates();
+ const bankPoolLabel=rr.bankPct===null?'分档池':(rr.bankPct+'%');
  $('stockModal').classList.toggle('stock-readonly',!trade);$('stockModal').classList.add('stock-investment');$('stockTitle').textContent=trade?'股票市场 · '+(data.context.kind==='go'?'起点交易':'掷骰前交易'):'股票市场 · 行情查看';$('stockTimer').classList.toggle('hidden',!trade);
  for(const id of ['btnStockConfirm','btnStockSkip'])$(id).classList.toggle('hidden',!trade);$('btnStockClose').classList.toggle('hidden',trade);$('btnStockTransfer').classList.remove('hidden');$('btnStockTransfer').textContent='玩家议价 / 收件';$('btnStockTransfer').disabled=actionPending;
  for(const [id,st]of Object.entries(game.stocks)){
   const c=game.cities[id],row=preview.rows[id],d=trade?stockDraft[id]||{buy:0,sell:0}:{buy:0,sell:0},f=StockInvestmentView.facts(game,id),card=document.createElement('article');card.className='stock-item investment-card';card.dataset.stockCity=id;
-  card.innerHTML='<b>'+escapeHTML((c.country?c.country+'·':'')+id)+'</b><span>买入参考价 '+fmt(st.price)+' / 股 · 房级 '+c.houseLevel+'</span><span>本人 '+row.held+'股 · 市场剩余 '+row.supply+'/10股 · '+(c.ownerId===me.gameId?'城主上限2股':'外部股东上限4股')+'</span><span>持仓银行回收 '+fmt(f.exit)+' · 持仓支出 '+fmt(f.paidCost)+'</span><span>上次每股：租金 '+fmt(st.lastDividend?.rentalPerShare||0)+' ＋ 银行 '+fmt(st.lastDividend?.bankPerShare||0)+'</span>';
-  const detail=document.createElement('details'),summary=document.createElement('summary'),text=document.createElement('p');summary.textContent='经营与收益依据';text.textContent=(c.ownerId?'经营者 '+(playerById(c.ownerId)?.name||'未知'):'尚未上市')+'；近'+(st.rentHistoryV2?.length||0)+'个完整轮实际收租'+f.rentCount+'次、共'+fmt(f.rentAmount)+'。'+st.priceChange.reason+'。银行按当前价与来源上限较小值的90%回收，建房涨价不保证银行溢价退出。'+(c.mortgaged?'抵押中不产生租金股息。':'');const theory=game.self.quotes.rent[id]?.stockDividendFacts,extra=document.createElement('p');extra.textContent='玩家持股：'+(Object.entries(st.holders).filter(([,n])=>n>0).map(([pid,n])=>(playerById(pid)?.name||pid)+' '+n+'股').join('、')||'尚无股东')+'。当前资讯：'+(game.world.active?.name||'未生效')+'。'+(theory?'按当前租金规则计算，每股理论租金 '+fmt(theory.rentalPerShare)+' ＋ 银行 '+fmt(theory.bankPerShare)+'，实际以落地结算为准。':'城市未经营，无理论租金股息。');detail.append(summary,text,extra);if(TurnExperienceView.enabled(game)){const personal=document.createElement('p');personal.textContent='本人累计投入 '+fmt(f.buyCost)+'；实收股息 '+fmt(f.rental+f.bank+f.extra)+'；卖出净收入 '+fmt(f.sold)+'；累计现金净收支 '+fmt(f.cashNet)+'（含买卖本金）；含当前银行估值变化 '+fmt(f.cashNet+f.exit)+'（含未卖出估值）。';detail.append(personal);}card.append(detail);
+  const zeroGift=f.held>0&&f.exit===0;
+  const exitText=zeroGift?'￥0（赠股/零退出，不显示收益率）':fmt(f.exit);
+  card.innerHTML='<b>'+escapeHTML((c.country?c.country+'·':'')+id)+'</b><span>参考价 '+fmt(st.price)+' / 股 · 房级 '+c.houseLevel+'</span><span>本人 '+row.held+'股 · 市场剩余 '+row.supply+'/10股 · '+(c.ownerId===me.gameId?'城主上限2股':'外部股东上限4股')+'</span><span>普通回购 '+rr.exitPct+'%：'+exitText+' · 持仓成本 '+fmt(f.paidCost)+' · 清算按 '+rr.clearPct+'%</span><span>上次每股：租金实分 '+fmt(st.lastDividend?.rentalPerShare||0)+' ＋ 银行追加 '+fmt(st.lastDividend?.bankPerShare||0)+'</span>';
+  const detail=document.createElement('details'),summary=document.createElement('summary'),text=document.createElement('p');summary.textContent='经营与收益依据';text.textContent=(c.ownerId?'经营者 '+(playerById(c.ownerId)?.name||'未知'):'尚未上市')+'；近'+(st.rentHistoryV2?.length||0)+'个完整轮实际收租'+f.rentCount+'次、共'+fmt(f.rentAmount)+'。'+st.priceChange.reason+'。银行普通回购按参考价与来源上限较小值的'+rr.exitPct+'%，破产清算按'+rr.clearPct+'%，建房涨价不保证溢价退出。'+(c.mortgaged?'抵押中不产生租金股息。':'');const theory=game.self.quotes.rent[id]?.stockDividendFacts,extra=document.createElement('p');extra.textContent='玩家持股：'+(Object.entries(st.holders).filter(([,n])=>n>0).map(([pid,n])=>(playerById(pid)?.name||pid)+' '+n+'股').join('、')||'尚无股东')+'。当前资讯：'+(game.world.active?.name||'未生效')+'。'+(theory?'按当前规则计算，每股理论租金实分 '+fmt(theory.rentalPerShare)+' ＋ 银行追加 '+fmt(theory.bankPerShare)+'（池比例按10股分摊，不等同单股回款），实际以落地结算为准。':'城市未经营，无理论租金股息。');detail.append(summary,text,extra);if(TurnExperienceView.enabled(game)){const personal=document.createElement('p');personal.textContent='本人累计投入 '+fmt(f.buyCost)+'；租金分红 '+fmt(f.rental)+'；银行追加 '+fmt(f.bank)+'；机遇奖励 '+fmt(f.extra)+'；卖出净收入 '+fmt(f.sold)+'；累计现金净收支 '+fmt(f.cashNet)+'（含买卖本金）；含普通回购估值变化 '+fmt(f.cashNet+f.exit)+'（含未卖出估值）。';detail.append(personal);}card.append(detail);
   if(trade){const controls=document.createElement('div');controls.className='stepper';for(const kind of ['buy','sell']){const r=document.createElement('div');r.className='srow';const label=document.createElement('span');label.className='lbl';label.textContent=kind==='buy'?'买':'卖';r.append(label);for(const delta of [-1,1]){const b=document.createElement('button');b.type='button';b.textContent=delta<0?'−':'+';Object.assign(b.dataset,{city:id,kind,delta:String(delta)});b.setAttribute('aria-label',id+(kind==='buy'?'买入':'卖出')+(delta<0?'减少':'增加'));b.disabled=actionPending||!!stockContext.pendingRequest||(delta<0?!d[kind]:!row[kind==='buy'?'canIncrementBuy':'canIncrementSell']);r.append(b);if(delta===-1){const n=document.createElement('span');n.dataset.quantity=kind;n.textContent=d[kind];r.append(n);}}controls.append(r);}card.append(controls);const note=document.createElement('small');note.className='stock-reasons';note.textContent=(row.changed?'报价或回收额已改变，请更新报价。':'')+(d.sell?'所选卖出到账 '+fmt(StockInvestmentView.exit(game,id,d.sell))+'。':'')+row.reasons.join('；');card.append(note);}
   next.append(card);
  }
  if(!same){target.replaceChildren(...next.children);stockRenderKey=key;target.scrollTop=0;}else{const old=new Map([...target.children].map(n=>[n.dataset.stockCity,n]));for(const n of [...next.children]){const prev=old.get(n.dataset.stockCity);if(prev)patchDisplayNode(prev,n);else target.append(n);}target.scrollTop=scroll;}
- const q=data.quota;$('stockHint').textContent=trade?'累计已买 '+q.boughtTotal+'/'+q.totalLimit+'股，最多'+q.cityLimit+'城、单城'+q.perCityLimit+'股；买卖不占经营机会。关闭、卖出或重连不恢复额度。':'可随时查看；本人正常掷骰前或起点窗口可买卖。租金20%＋银行40%按10股分配，只有已持股份额获得银行款。';
- $('stockSummary').textContent=trade?'买入 '+fmt(preview.cost)+' · 银行回收 '+fmt(preview.proceeds)+' · 交易后现金 '+fmt(preview.netCash)+'。'+(stockContext.error||'')+preview.errors.join('；'):'持股银行可变现额 '+fmt(game.players.find(p=>p.id===me.gameId).assetSummary.stockValue)+'，用于净资产排名；市场参考价不等于回收价。';
+ const q=data.quota;$('stockHint').textContent=trade?'累计已买 '+q.boughtTotal+'/'+q.totalLimit+'股，最多'+q.cityLimit+'城、单城'+q.perCityLimit+'股；买卖不占经营机会。关闭、卖出或重连不恢复额度。':'可随时查看；本人正常掷骰前或起点窗口可买卖。当前模式股息池：租金'+rr.rentalPct+'%＋银行'+bankPoolLabel+'（按10股分摊，仅已持股份额获得银行款）。';
+ $('stockSummary').textContent=trade?'买入 '+fmt(preview.cost)+' · 普通回购 '+fmt(preview.proceeds)+' · 交易后现金 '+fmt(preview.netCash)+'。'+(stockContext.error||'')+preview.errors.join('；'):'持股银行可变现额 '+fmt(game.players.find(p=>p.id===me.gameId).assetSummary.stockValue)+'，用于净资产排名；市场参考价不等于回购价。';
  const uncertain=stockContext?.status==='unconfirmed';$('btnStockConfirm').textContent=uncertain?'重试获取结果':preview.quoteChanged?'更新报价':'确认交易';$('btnStockConfirm').disabled=!trade||actionPending||stockContext?.status==='awaiting_state'||(!uncertain&&!preview.quoteChanged&&(!Object.values(stockDraft).some(d=>d.buy||d.sell)||preview.errors.length>0));$('btnStockSkip').textContent=data.context?.kind==='go'?'结束起点窗口':'关闭查看';$('btnStockSkip').disabled=actionPending||!!stockContext?.pendingRequest;
 }
 function appendInvestmentHoldings(body){
+ const rr=v3Rates();
+ const immediateLossPct=Math.max(0,100-rr.exitPct);
  const section=document.createElement('section');section.className='bank-holdings';section.innerHTML='<h4>我的持股明细</h4>';let count=0;
  const historyEnabled=TurnExperienceView.enabled(game)&&body.classList.contains('experience-assets');
  if(historyEnabled){const tabs=document.createElement('div');tabs.className='row holdings-tabs';for(const [history,label]of [[false,'当前持仓'],[true,'已清仓记录']]){const b=document.createElement('button');b.type='button';b.className='secondary';b.dataset.experienceKey='holdings-'+history;b.setAttribute('aria-pressed',String(holdingsHistory===history));b.textContent=label;b.onclick=()=>{holdingsHistory=history;openAssetOverview(modalReadContext?.fromMarket);};tabs.append(b);}section.append(tabs);}
- for(const id of Object.keys(game.stocks)){const f=StockInvestmentView.facts(game,id),history=historyEnabled&&holdingsHistory;if(history?(f.held>0||!Object.keys(game.self.stockInvestment.cities[id].ledger).length):!f.held)continue;count++;const card=document.createElement('article');card.className='bank-stock-card';card.dataset.bankCity=id;card.innerHTML='<h5>'+escapeHTML(id)+' · '+f.held+'股</h5>'+kv('持仓实际支出',fmt(f.paidCost))+kv('银行即时回收 / 净资产估值',fmt(f.exit))+kv('市场参考价值',fmt(f.marketValue))+kv('累计租金股息 / 银行追加',fmt(f.rental)+' / '+fmt(f.bank))+kv('累计机遇奖励',fmt(f.extra))+kv('系统买入 / 玩家买入支出',fmt(f.systemBuyCost)+' / '+fmt(f.playerBuyCost))+kv('银行回收 / 玩家出售净收入',fmt(f.bankSaleNet)+' / '+fmt(f.playerSaleNet))+kv('累计现金净收支',fmt(f.cashNet))+kv('含当前银行估值的总变化（含未卖出估值）',fmt(f.cashNet+f.exit));section.append(card);}
- if(!count)section.insertAdjacentHTML('beforeend','<p class="empty-note">'+(historyEnabled&&holdingsHistory?'暂无已清仓记录。':'当前没有持有股票。')+'</p>');
+ for(const id of Object.keys(game.stocks)){const f=StockInvestmentView.facts(game,id),history=historyEnabled&&holdingsHistory;if(history?(f.held>0||!Object.keys(game.self.stockInvestment.cities[id].ledger).length):!f.held)continue;count++;const zeroGift=f.held>0&&f.exit===0;const exitText=zeroGift?'￥0（赠股/零退出，不显示收益率）':fmt(f.exit);const card=document.createElement('article');card.className='bank-stock-card';card.dataset.bankCity=id;card.innerHTML='<h5>'+escapeHTML(id)+' · '+f.held+'股</h5>'+kv('持仓成本支出',fmt(f.paidCost))+kv('普通回购（'+rr.exitPct+'%）/ 净资产估值',exitText)+kv('市场参考价值',fmt(f.marketValue))+kv('清算回购率',rr.clearPct+'%')+kv('实际租金分红',fmt(f.rental))+kv('银行追加补贴',fmt(f.bank))+kv('机遇奖励（H4等）',fmt(f.extra))+kv('系统买入 / 玩家买入支出',fmt(f.systemBuyCost)+' / '+fmt(f.playerBuyCost))+kv('银行回收 / 玩家出售净收入',fmt(f.bankSaleNet)+' / '+fmt(f.playerSaleNet))+kv('累计现金净收支',fmt(f.cashNet))+kv('含当前回购估值的累计盈亏',fmt(f.cashNet+f.exit));section.append(card);}
+ if(!count)section.insertAdjacentHTML('beforeend','<p class="empty-note">'+(historyEnabled&&holdingsHistory?'暂无已清仓记录。卖出或清算后可在此查看。':'当前空仓：暂无持有股票。可在本人掷骰前或经过起点时打开「股票市场」查看已上市城市。')+'</p>');
  section.insertAdjacentHTML('beforeend','<details class="help-note"><summary>收益计算与交易费用</summary>'
-   +'<p class="hint">累计现金净收支含买卖本金，不能单独视为已实现利润。总变化含当前未卖出估值。</p>'
-   +'<p class="hint">参考价随经营变化，银行回收受每份来源上限约束。买入即卖出约损失10%。0元受赠可分红但回收为0。</p>'
+   +'<p class="hint">累计现金净收支含买卖本金，不能单独视为已实现利润。累计盈亏含当前未卖出普通回购估值。</p>'
+   +'<p class="hint">参考价随经营变化，普通回购受每份成本上限约束（当前 '+rr.exitPct+'%），清算为 '+rr.clearPct+'%。满额参考不变时买入即卖出约损失 '+immediateLossPct+'%。0元受赠可分红但退出价值为 ￥0，不显示虚假百分比。</p>'
    +'<p class="hint">协商出售由对方确认，卖方手续费2%。</p></details>');
  body.append(section);
 }

@@ -13,6 +13,8 @@
   };
   let context, musicBus, effectsBus, music, request=0, lastStep=0;
   const buffers = new Map();
+  const stagePlayed = new Set();
+  const stats = { played: [], suppressed: [] };
   let persistent = true;
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -22,13 +24,14 @@
     }
   } catch { persistent=false; }
   const active = group => preferences[group+'On'] && preferences[group+'Level']>0;
+  function isMuted(){ return !active('music') && !active('effects'); }
   function updateControls(){
     for(const group of ['music','effects']){
       byId(group+'On').checked=preferences[group+'On'];
       byId(group+'Level').value=preferences[group+'Level'];
       byId(group+'Value').textContent=active(group)?preferences[group+'Level']+'%':'已关闭';
     }
-    const muted=!active('music')&&!active('effects');
+    const muted=isMuted();
     byId('btnSound').classList.toggle('muted-all',muted);
     byId('muteAll').disabled=muted;
     byId('soundNote').textContent=persistent?'设置自动保存在本设备，切到后台时暂停。':'设置仅在本次打开期间有效。';
@@ -83,12 +86,21 @@
     }catch{byId('soundNote').textContent='当前浏览器无法启用声音。';}
   }
   async function play(name){
-    if(!context||document.hidden||!active('effects')||!tracks[name])return;
+    if(document.hidden||!active('effects')||!tracks[name]){
+      stats.suppressed.push({name,reason:!active('effects')?'muted':document.hidden?'hidden':'invalid'});
+      return;
+    }
+    if(!context){
+      stats.suppressed.push({name,reason:'locked'});
+      return;
+    }
     const now=window.performance.now();
     if(name==='step'){
       if(now-lastStep<170)return;
       lastStep=now;
     }
+    stats.played.push({name,at:Date.now()});
+    if(stats.played.length>100)stats.played.shift();
     const buffer=await load(name);
     if(!buffer||document.hidden||context.state!=='running'||!active('effects')||window.performance.now()-now>800)return;
     const source=context.createBufferSource(),gain=context.createGain();
@@ -98,9 +110,20 @@
     gain.connect(effectsBus);
     source.start();
   }
+  function playStageEvent(gameId,eventKey,track='turn'){
+    if(!gameId||!eventKey)return false;
+    const key=gameId+'|'+eventKey;
+    if(stagePlayed.has(key)){
+      stats.suppressed.push({name:track,eventKey,reason:'duplicate'});
+      return false;
+    }
+    stagePlayed.add(key);
+    play(track);
+    return true;
+  }
   function update(previous,next,id){
     if(!id||!previous||previous.gameId!==next.gameId||previous.phase==='game_over')return;
-    if(next.phase==='game_over'){play('end');return;}
+    if(next.phase==='game_over'){playStageEvent(next.gameId,'game_over','end');return;}
     const cash=s=>s.players.find(p=>p.id===id)?.cash;
     const delta=cash(next)-cash(previous);
     if(Number.isSafeInteger(delta)&&delta)play(delta>0?'income':'cost');
@@ -142,5 +165,5 @@
     else unlock();
   });
   updateControls();
-  window.TycoonSound={play,update};
+  window.TycoonSound={play,playStageEvent,update,isMuted,getStats:()=>({muted:isMuted(),played:stats.played.slice(),suppressed:stats.suppressed.slice(),stageKeys:[...stagePlayed]})};
 })();

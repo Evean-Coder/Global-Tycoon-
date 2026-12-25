@@ -56,7 +56,7 @@
      if(d.type==='active_build')node('p','当前基础租金 '+(Number.isSafeInteger(q.rentBefore)?fmt(q.rentBefore):'资料暂不可用')+' → '+(Number.isSafeInteger(q.rentAfter)?fmt(q.rentAfter):'资料暂不可用')+'；需其他玩家实际到访，不保证回报。',row,'hint');
     }
     if(d.type==='active_order'){if(q.scheduledPayments){node('p','预付 '+fmt(q.finalAmount)+' · 基础净利润 '+fmt(q.baseProfit),row);node('p','下次本人回合：利润 '+fmt(q.scheduledPayments[0])+'；再下次：本金与余利 '+fmt(q.scheduledPayments[1]),row);}node('p','每本人圈一单、同时一单。产权变化、抵押、出局或封盘将取消未领本金和尾款，已收利润不追回。订单资讯按每笔实际回款另奖，不保证。',row,'hint');}
-    else{node('p','目标房级 '+(game.cities[q.cityId].houseLevel+1)+' · 实际费用 '+(q.finalAmount===undefined?'暂不可用':fmt(q.finalAmount)),row);node('p','一级150% / 二级200% / 三级300% / 四级350%；优惠后最低150%。成功后再经过起点3次，不能连续施工同城。',row,'hint');}
+    else{const b=game.rules?.building,rp=Array.isArray(b?.remotePct)?b.remotePct:[150,200,300,350],fl=b?.floorPct??150,cd=b?.cooldownLaps??3;node('p','目标房级 '+(game.cities[q.cityId].houseLevel+1)+' · 实际费用 '+(q.finalAmount===undefined?'暂不可用':fmt(q.finalAmount)),row);node('p','一级'+rp[0]+'% / 二级'+rp[1]+'% / 三级'+rp[2]+'% / 四级'+rp[3]+'%；优惠后最低'+fl+'%。成功后再经过起点'+cd+'次，不能连续施工同城。',row,'hint');}
     if(!q.ok)node('p',q.reason,row,'management-error');const b=button('确认'+labels[d.type],row,()=>submit({type:d.type,cityId:q.cityId,targetKind:q.targetKind,quoteVersion:q.quoteVersion}),locked||!q.ok);b.dataset.managementConfirm='';b.className='primary';
    }
   }

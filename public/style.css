@@ -3,8 +3,8 @@
 :root{
   --bg:#e9dfc5;--bg2:#d4c39b;
   --card:#faf2de;--card2:#eee2c4;--card3:#e2d0a4;
-  --gold:#c99c49;--gold2:#b27b31;--gold-soft:#e3bf79;--gold-deep:#8b6426;--gold-pale:#f3e5c4;
-  --title:#263d4a;--text:#263d4a;--muted:#655c49;--off:#655f51;--off-bg:#e4decc;
+  --gold:#c99c49;--gold2:#9e6d24;--gold-soft:#e3bf79;--gold-deep:#6f4e18;--gold-pale:#f3e5c4;
+  --title:#173844;--text:#173844;--muted:#4f4839;--off:#534d41;--off-bg:#e4decc;
   --danger:#b34d4a;--success:#328769;--blue:#236f9d;--violet:#8267a8;
   --ocean:#b3bdb6;--land:#f5eddb;
   --line:rgba(19,65,84,.26);--line-soft:rgba(19,65,84,.18);--line-faint:rgba(19,65,84,.11);
@@ -308,15 +308,15 @@ button.sq{width:100%;height:100%;appearance:none;font-family:var(--sans);letter-
   border:1px solid #e5d4ad;border-radius:12px;padding:20px 22px;text-align:center;
   box-shadow:0 8px 24px rgba(4,35,55,.12);
 }
-.receipt .rt{font-size:11px;letter-spacing:5px;color:var(--gold2);text-transform:uppercase}
+.receipt .rt{font-size:11px;letter-spacing:5px;color:var(--gold-deep);text-transform:uppercase}
 .receipt .rn{font-family:var(--serif);font-size:25px;letter-spacing:3px;color:var(--title);margin-top:10px;font-weight:800}
 .receipt .rd{font-size:13px;color:var(--muted);margin-top:12px;line-height:1.7}
 .receipt .ra{font-family:var(--mono);font-size:24px;color:var(--gold-deep);margin-top:12px;font-weight:700}
 .receipt .ra.neg{color:var(--danger)}
-.receipt .stamp{display:inline-block;margin-top:14px;border:2px solid var(--gold2);color:var(--gold2);border-radius:3px;padding:5px 12px;font-size:11px;letter-spacing:4px;transform:rotate(-4deg)}
+.receipt .stamp{display:inline-block;margin-top:14px;border:2px solid var(--gold-deep);color:var(--gold-deep);border-radius:3px;padding:5px 12px;font-size:11px;letter-spacing:4px;transform:rotate(-4deg)}
 /* 结算 */
 .winner-box{text-align:center;padding:10px 0 4px}
-.winner-box .cap{font-size:11px;letter-spacing:7px;color:var(--gold2);text-transform:uppercase}
+.winner-box .cap{font-size:11px;letter-spacing:7px;color:var(--gold-deep);text-transform:uppercase}
 .winner-box .name{font-family:var(--serif);font-size:36px;letter-spacing:7px;color:var(--gold-deep);margin-top:10px;font-weight:800}
 .winner-box .total{font-family:var(--mono);font-size:16px;color:var(--title);margin-top:8px}
 .rank{width:100%;border-collapse:collapse;font-size:14px}
@@ -361,9 +361,9 @@ button.sq{width:100%;height:100%;appearance:none;font-family:var(--sans);letter-
 #rulesBody{font-size:13px;line-height:1.85;color:var(--text);padding:16px 24px 6px;overflow-y:auto}
 #rulesBody b{color:var(--title)}
 #rulesBody ul{padding-left:18px;margin:4px 0}
-#rulesBody h4{color:var(--gold2);margin:12px 0 4px;letter-spacing:2px;font-family:var(--serif)}
+#rulesBody h4{color:var(--gold-deep);margin:12px 0 4px;letter-spacing:2px;font-family:var(--serif)}
 #rulesBody .rules-group{margin:6px 0 10px;padding-left:10px;border-left:2px solid var(--line-faint)}
-#rulesBody .rules-group > b{color:var(--gold2);font-size:13px}
+#rulesBody .rules-group > b{color:var(--gold-deep);font-size:13px}
 #rulesBody .rules-group ul{margin:2px 0 0 14px;padding-left:10px;border-left:1px solid var(--line-faint)}
 
 /* ---------- Toast ---------- */
@@ -1498,4 +1498,78 @@ body.landscape-game:not(.compact-game) header #btnSound{height:30px;width:36px}
   header:has(#btnSound) .brand h1{font-size:15px;letter-spacing:0}
   header #btnSound{margin-right:4px;width:36px}
   header #btnRules{padding:0 6px}
+}
+
+/* ---------- V3 第三轮：状态条、模式对照、新手轻提示、短屏与无障碍 ---------- */
+.badge.ready{color:#154c38;border:1px solid #2b7a5a;background:#ddf3e8}
+.mode-card-rates{color:#173844 !important;font-weight:700;margin-top:4px}
+#btnGuide{margin-right:6px;white-space:nowrap}
+
+.v3-status-bar{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;
+  margin:0 0 8px;padding:8px 14px;border-radius:8px;
+  background:#faf2de;color:#173844;border:1px solid #a88f59;
+  font-size:13px;line-height:1.45;font-weight:700;overflow-wrap:anywhere;
+}
+.v3-status-bar.is-locked{background:#fff1d6;border-color:#9e6d24;color:#4a3008}
+.v3-status-bar.is-warning{background:#fce8e5;border-color:#9d443e;color:#6e1d18}
+body.compact-game .v3-status-bar{font-size:11px;padding:4px 8px;margin:0 0 4px;line-height:1.3}
+
+.v3-tip-bar{
+  position:relative;flex:none;
+  width:min(1120px,calc(100% - 24px));max-height:28dvh;overflow-y:auto;
+  margin:6px auto;padding:8px 14px;border-radius:8px;
+  background:#fcf8ef;color:#173844;border:2px solid #12605a;
+  box-shadow:0 4px 12px rgba(4,35,55,.14);font-size:13px;line-height:1.45;z-index:11;
+}
+.v3-tip-bar.in-modal{
+  width:auto;max-height:26dvh;margin:4px 12px;padding:6px 10px;border-width:1.5px;box-shadow:none;
+}
+.v3-tip-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.v3-tip-head strong{font-size:14px;color:#0f3a47}
+.v3-tip-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.v3-tip-actions button{min-height:44px;padding:2px 10px;font-size:12px}
+.v3-tip-text{color:#173844;margin:0}
+.v3-tip-example{margin:6px 0 0;padding:8px 10px;border-radius:6px;background:#efe6cf;color:#173844;font-size:12px;line-height:1.55;border-left:3px solid #6f4e18}
+
+.mode-compare-wrap{overflow-x:auto;margin:10px 0 14px;-webkit-overflow-scrolling:touch}
+.mode-compare-table{width:100%;min-width:540px;border-collapse:collapse;font-size:12px;line-height:1.45;background:#fcf8ef;color:#173844}
+.mode-compare-table th,.mode-compare-table td{border:1px solid #b5a078;padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.mode-compare-table thead th{background:#173844;color:#faf2de;font-weight:700}
+.mode-compare-table tbody th{background:#eee2c4;color:#173844;width:116px;font-weight:700}
+.mode-compare-table .current-mode{background:#dfede1;color:#0e3d32;font-weight:700}
+.mode-compare-table thead th.current-mode{background:#12605a;color:#fff8e8}
+
+.v3-guide-section{margin:12px 0;padding:12px;border-radius:8px;background:#f4ebd4;border:1px solid #b5a078}
+.v3-guide-buttons{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.v3-guide-buttons button{min-height:44px;font-size:12px;padding:4px 10px}
+
+/* Ensure board city names (e.g. Shanghai) stay high contrast on light backgrounds */
+#board .sq .nm{color:#173844}
+#board .sq .own{color:#6f4e18}
+#board .sq .sq-amount{color:#3f392d}
+
+/* Short-screen landscape safety: never overlap title, body scroll, and footer */
+@media (orientation:landscape) and (max-height:500px){
+  .v3-tip-bar{max-height:22dvh;padding:4px 8px;font-size:12px;margin:2px 8px}
+  .v3-tip-actions button{min-height:36px;padding:2px 8px}
+  .overlay .modal>.mh{flex:none}
+  .overlay .modal #modalBody,.overlay .modal #rulesBody{flex:1 1 auto;min-height:0;overflow-y:auto;padding-bottom:16px;-webkit-overflow-scrolling:touch}
+  .overlay .modal>.mf{flex:none}
+  #v3ProfileCards{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+}
+
+/* Reduced motion: preserve crisp text feedback and skip non-essential transitions */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
+  .roll-gem,.cash-flight{display:none !important}
+}
+
+/* 200% zoom / narrow screen text wrap protection */
+#modalBody .kv,#stockModal .stock-item,#view-room .mode-card{overflow-wrap:anywhere}
+#modalBody .kv b{text-align:right;min-width:0;overflow-wrap:anywhere}
+#modalBody .empty-note{padding:8px 10px;border-radius:6px;background:#f4ebd4;color:#173844;font-size:13px}
+#actionBar button:disabled{opacity:.78}
+@media(max-width:480px){
+  header #btnGuide{padding:0 6px;font-size:12px;margin-right:4px}
 }

@@ -115,6 +115,8 @@ function stockAllowed(ctx,id,shares,window=null,memory={}) {
   }
   return true;
 }
+const buildFeeForView=(view,c)=>econ.rounded(c.price,view?.rules?view.rules.building.standardPct:60);
+const mortgageValueForView=(view,c)=>econ.rounded(econ.safe(c.price+buildFeeForView(view,c)*c.houseLevel),view?.rules?view.rules.mortgage.ratePct:50);
 function stockBenefit(ctx,id,shares=1,fee=0) {
   const {view,self}=ctx,c=view.cities[id],s=view.stocks[id];
   if(view.stockInvestmentRevision==='stock-investment-v2'){
@@ -255,7 +257,7 @@ function releasedBusiness(ctx,cost) {
   for(const c of Object.values(view.cities)){
     if(c.ownerId===next.self.id&&!c.mortgaged){
       if(c.houseLevel<4){
-        const base=econ.buildFee(c),cap=econ.rounded(base,10);
+        const base=buildFeeForView(view,c),cap=econ.rounded(base,10);
         const h1=o.selectedIds.includes('H1')&&!o.usage.H1?cap:0,h2=o.selectedIds.includes('H2')&&!o.usage.H2?Math.min(1500,cap):0;
         const chain=Object.values(view.cities).filter(x=>x.ownerId===next.self.id&&!x.mortgaged&&x.group===c.group).length>=2;
         const h3=chain&&o.selectedIds.includes('H3')&&!o.usage.H3?Math.min(1500,cap):0;
@@ -274,12 +276,12 @@ function opportunityValue(ctx,id) {
   const {view,self}=ctx,own=sorted(Object.values(view.cities).filter(c=>c.ownerId===self.id&&!c.mortgaged)),o=view.self.opportunities,g=goCount(ctx);
   const count=Object.keys(view.stocks).filter(cid=>view.stocks[cid].holders[self.id]>0&&view.cities[cid].ownerId&&!view.cities[cid].mortgaged).length;
   const remaining=(cap,key)=>Math.max(0,cap-(o.usage[key]||0))+g*cap;
-  const buildable=own.filter(c=>c.houseLevel<4&&self.cash-econ.buildFee(c)*(modern(view)?1.15:1.45)>=ctx.reserve);
+  const buildable=own.filter(c=>c.houseLevel<4&&self.cash-buildFeeForView(view,c)*(modern(view)?1.15:1.45)>=ctx.reserve);
   if(modern(view))return opportunityValueV2(ctx,id,own,buildable,remaining,g,count);
   switch(id) {
     case 'H1':case 'H2':case 'H3': {
       const eligible=buildable.filter(c=>(id!=='H3'||own.filter(x=>x.group===c.group).length>=2)&&(id!=='H1'||!balanced(view)||(c.houseLevel>0&&!view.self.activeManagement?.remoteBuildLapsRemaining&&view.self.activeManagement?.lastRemoteBuildCityId!==c.id)));
-      const cuts=eligible.map(c=>id==='H1'&&view.activeManagementRevision?econ.buildFee(c)*.1:Math.min(id==='H1'?Infinity:1500,econ.buildFee(c)*.1));
+      const cuts=eligible.map(c=>id==='H1'&&view.activeManagementRevision?buildFeeForView(view,c)*.1:Math.min(id==='H1'?Infinity:1500,buildFeeForView(view,c)*.1));
       return Math.max(0,...cuts)*Math.min(eligible.length,remaining(1,id));
     }
     case 'H4':return Math.min(remaining(1000,'H4'),sum(Object.keys(view.stocks).map(cid=>sum(rents(ctx,cid,view.cities[cid].houseLevel).map((r,t)=>r*.002*(view.stocks[cid].holders[self.id]||0)*weight(ctx,t))))));
@@ -313,7 +315,7 @@ function opportunityValueV2(ctx,id,own,buildable,remaining,g,count){
   switch(id){
     case 'H1':case 'H2':case 'H3': {
       const eligible=buildable.filter(c=>id!=='H3'||own.filter(x=>x.group===c.group).length>=2);
-      const cuts=eligible.map(c=>id==='H1'?econ.buildFee(c)*.15:Math.min(2000,econ.buildFee(c)*.1)).sort((a,b)=>b-a);
+      const cuts=eligible.map(c=>id==='H1'?buildFeeForView(view,c)*.15:Math.min(2000,buildFeeForView(view,c)*.1)).sort((a,b)=>b-a);
       return sum(cuts.slice(0,Math.ceil(Math.min(ctx.horizon,id==='H3'?cuts.length:remaining(id==='H2'?2:1,id)))));
     }
     case 'H4':return Math.min(remaining(3000,id),sum(Object.keys(view.stocks).map(cid=>expectedRent(cid)*(view.stockInvestmentRevision==='stock-investment-v2'?.01:.005)*(view.stocks[cid].holders[self.id]||0))));
@@ -355,7 +357,7 @@ function liquidation(ctx,deficit,includeStocks=true) {
   const own=sorted(Object.values(view.cities).filter(c=>c.ownerId===self.id));
   for(const c of own.filter(c=>!c.mortgaged)){
     {
-      const amount=econ.mortgageValue(c),after={...view,cities:{...view.cities,[c.id]:{...c,mortgaged:true}}};
+      const amount=mortgageValueForView(view,c),after={...view,cities:{...view.cities,[c.id]:{...c,mortgaged:true}}};
       const next={...ctx,view:after,rentCache:new Map()},held=view.stocks[c.id].holders[self.id]||0;
       const stockLoss=held?stockBenefit(ctx,c.id,held).assetDelta-stockBenefit(next,c.id,held).assetDelta:0;
       const order=view.self.activeManagement?.order,orderLoss=order?.targetKind==='city'&&order.targetId===c.id?(order.scheduledPayments?order.scheduledPayments.slice(order.nextPaymentIndex).reduce((a,b)=>a+b,0):order.paymentEach*order.paymentsRemaining):0;
@@ -365,7 +367,7 @@ function liquidation(ctx,deficit,includeStocks=true) {
     if(q?.ok&&q.finalAmount<0){
       const after={...view,cities:{...view.cities,[c.id]:{...c,houseLevel:c.houseLevel-1}}},next={...ctx,view:after,rentCache:new Map()},held=view.stocks[c.id].holders[self.id]||0;
       const stockLoss=held?stockBenefit(ctx,c.id,held).assetDelta-stockBenefit(next,c.id,held).assetDelta:0;
-      options.push({action:{type:'rescue_demolish',cityId:c.id,quoteVersion:q.quoteVersion},amount:-q.finalAmount,loss:econ.buildFee(c)+q.finalAmount+cityIncome(ctx,c.id)-cityIncome(ctx,c.id,c.houseLevel-1)+stockLoss+changedBonusLoss(ctx,after,['H4'])});
+      options.push({action:{type:'rescue_demolish',cityId:c.id,quoteVersion:q.quoteVersion},amount:-q.finalAmount,loss:buildFeeForView(view,c)+q.finalAmount+cityIncome(ctx,c.id)-cityIncome(ctx,c.id,c.houseLevel-1)+stockLoss+changedBonusLoss(ctx,after,['H4'])});
     }
   }
   return options.sort((a,b)=>a.loss/a.amount-b.loss/b.amount||a.action.cityId.localeCompare(b.action.cityId)||a.action.type.localeCompare(b.action.type));

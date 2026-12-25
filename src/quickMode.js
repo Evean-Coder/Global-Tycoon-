@@ -11,6 +11,13 @@ function finalize(s, { reason, elapsedMs, endedAt }) {
   if (!enabled(s)) throw new Error('本局不适用快速结算');
   if (s.quick.status === 'closed') return { events: [], result: s.quick.result };
   if (!['time_limit', 'normal', 'disband', 'idle_timeout'].includes(reason) || !Number.isFinite(elapsedMs) || elapsedMs < 0 || !Number.isFinite(endedAt) || endedAt < s.quick.startedAt) throw new Error('快速结束参数无效');
+  if (s.quickEndIntent === 'normal' && reason === 'time_limit' && s.players.filter(p => p.alive).length <= 1) {
+    reason = 'normal';
+    if (Number.isFinite(s.quickEndAcceptedElapsedMs) && s.quickEndAcceptedElapsedMs >= 0 && s.quickEndAcceptedElapsedMs < s.quick.durationMs) {
+      elapsedMs = s.quickEndAcceptedElapsedMs;
+      endedAt = s.quick.startedAt + Math.floor(elapsedMs);
+    }
+  }
   for (const p of s.players) safe(p.cash);
   for (const st of Object.values(s.stocks)) { safe(st.price); safe(st.operatingPrice); safe(st.dividendFund); }
   const events = [], cancelled = [], clearedCityIds = [];

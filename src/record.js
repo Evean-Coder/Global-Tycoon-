@@ -159,7 +159,11 @@ function buildGameRecord(room, endReason) {
         return acc;
       }, {}),
     })),
-    events: room.events.map((e) => Object.assign({}, e)),
+    events: room.events.map((e) => {
+      const copy = Object.assign({}, e);
+      delete copy.ledgerEntries;
+      return copy;
+    }),
     stats: computeStats(st, room.events),
   };
   return record;

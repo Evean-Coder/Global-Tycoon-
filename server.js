@@ -24,6 +24,7 @@ const botPolicy = require('./src/botPolicy');
 const botScheduler = require('./src/botScheduler');
 const disconnectPolicy=require('./src/disconnectPolicy');
 const rulesSnapshot=require('./src/rulesSnapshot');
+const ledgerAudit=require('./src/ledgerAudit');
 const BOT_AUTH = Symbol('internal-bot');
 function quickDurationMs(room) {
   return rulesSnapshot.getV3Rules(room?.state)?.durationMs ?? room?.state?.quick?.durationMs ?? 1800000;
@@ -160,8 +161,14 @@ function emitGame(room, newDecision = false) {
   privateReplay.capture(room, room.replayMetadata);
   room.replayMetadata = undefined;
   if (!room.state) return;
-  if (quick.enabled(room.state) && room.state.quick.status !== 'closed' && room.quickClock?.read().elapsedMs >= quickDurationMs(room)) closeQuickGame(room, 'time_limit');
-  if (room.state.phase === 'game_over' && !room.gameRecord) finalizeGame(room, 'normal');
+  if (quick.enabled(room.state) && room.state.quick.status !== 'closed') {
+    if (room.state.quickEndIntent === 'normal') {
+      closeQuickGame(room, 'normal');
+    } else if (room.quickClock?.read().elapsedMs >= quickDurationMs(room)) {
+      closeQuickGame(room, 'time_limit');
+    }
+  }
+  if (room.state.phase === 'game_over' && !room.gameRecord) finalizeGame(room, room.state.quickEndIntent === 'normal' ? 'normal' : 'normal');
   startTimer(room, newDecision);
   disconnectPolicy.sync(room,runAction,defaultAction);
   const thinking=botScheduler.sync(room,runBotDecision)||[];
@@ -185,10 +192,26 @@ function emitGame(room, newDecision = false) {
   if (room.state.phase === 'game_over') emitRoom(room);
 }
 
+function auditCandidate(beforeBalances, afterState, events, ctx = {}) {
+  const entries = ledgerAudit.enrichLedgerEntries(events, {
+    roomCode: afterState?.roomCode || ctx.roomCode || null,
+    gameId: afterState?.gameId || ctx.gameId || null,
+    actionId: ctx.actionId || null,
+    source: ctx.source || null,
+    ruleDigest: afterState?.rulesSnapshot?.digest || null,
+    roundIndex: afterState?.roundFlow?.index ?? null,
+    elapsedMs: Number.isFinite(ctx.elapsedMs) ? ctx.elapsedMs : (afterState?.quick?.elapsedMs ?? null),
+  });
+  return ledgerAudit.auditLedger(beforeBalances, ledgerAudit.captureBalances(afterState), entries);
+}
+
 function finalizeGame(room, endReason) {
   if (room.gameRecord) return room.gameRecord;
-  if (quick.enabled(room.state) && room.state.quick.status !== 'closed') return closeQuickGame(room, endReason);
+  if (quick.enabled(room.state) && room.state.quick.status !== 'closed') {
+    return closeQuickGame(room, room.state.quickEndIntent === 'normal' ? 'normal' : endReason);
+  }
   if (room.state.ruleVersion === 2 && !room.state.finalSettlementDone) {
+    const beforeBalances = ledgerAudit.captureBalances(room.state);
     const candidate = globalThis.structuredClone(room.state), events = [];
     events.push(...routes.cancelRoutes(candidate, null, endReason === 'normal' ? 'normal_end' : 'room_closed').events);
     stocks.settleFinalEconomy(candidate, endReason, events);
@@ -196,6 +219,10 @@ function finalizeGame(room, endReason) {
       candidate.rank = candidate.players.slice().sort((a,b)=>totalAssets(candidate,b)-totalAssets(candidate,a)).map(p=>p.id);
       candidate.winner = candidate.rank[0] || null;
       candidate.status = 'over'; candidate.phase = 'game_over'; candidate.pending = null;
+    }
+    if (ledgerAudit.isAuditEnabled()) {
+      const audit = auditCandidate(beforeBalances, candidate, events, { actionId: `finalize:${endReason}`, source: 'finalize' });
+      if (!audit.ok) throw new Error('LEDGER_AUDIT_FAILED: ' + audit.firstError);
     }
     candidate.revision++; room.state = candidate;
     appendEvents(room, events);
@@ -226,10 +253,29 @@ function closeQuickGame(room, reason) {
   if (!quick.enabled(room.state)) throw new Error('本局不适用快速封盘');
   if (room.state.quick.status !== 'closed') {
     const time = room.quickClock.read();
-    if (time.elapsedMs >= quickDurationMs(room)) reason = 'time_limit';
+    const durationMs = quickDurationMs(room);
+    const hasAcceptedNormal = room.state.quickEndIntent === 'normal'
+      && Number.isFinite(room.state.quickEndAcceptedElapsedMs)
+      && room.state.quickEndAcceptedElapsedMs >= 0
+      && room.state.quickEndAcceptedElapsedMs < durationMs;
+    let effectiveReason = reason;
+    let effectiveElapsedMs = time.elapsedMs;
+    if (hasAcceptedNormal) {
+      effectiveReason = 'normal';
+      effectiveElapsedMs = room.state.quickEndAcceptedElapsedMs;
+    } else if (room.state.quickEndIntent === 'normal' && reason === 'time_limit' && room.state.players.filter(p => p.alive).length <= 1) {
+      effectiveReason = 'normal';
+    } else if (time.elapsedMs >= durationMs) {
+      effectiveReason = 'time_limit';
+    }
+    const beforeBalances = ledgerAudit.captureBalances(room.state);
     const candidate = globalThis.structuredClone(room.state);
-    const result = quick.finalize(candidate, {reason,elapsedMs:time.elapsedMs,endedAt:candidate.quick.startedAt + Math.floor(time.elapsedMs)});
+    const result = quick.finalize(candidate, {reason: effectiveReason, elapsedMs: effectiveElapsedMs, endedAt: candidate.quick.startedAt + Math.floor(effectiveElapsedMs)});
     assertEconomy(candidate); routes.assertRoutes(candidate);
+    if (ledgerAudit.isAuditEnabled()) {
+      const audit = auditCandidate(beforeBalances, candidate, result.events, { actionId: `quick_finalize:${effectiveReason}`, source: 'quick_finalize', elapsedMs: effectiveElapsedMs });
+      if (!audit.ok) throw new Error('LEDGER_AUDIT_FAILED: ' + audit.firstError);
+    }
     candidate.revision++; room.state = candidate; appendEvents(room, result.events);
   }
   stopQuickTimers(room); room.actionClock.clear();
@@ -508,8 +554,10 @@ function runAction(room, socket, rawAction, source = 'player', offlineActorId = 
     return { ok: false, error };
   }
   const rng = room.rng || createRng();
+  const beforeBalances = v2 ? ledgerAudit.captureBalances(room.state) : null;
   let res;
   let candidate;
+  let auditResult = null;
   try {
     candidate = globalThis.structuredClone(room.state);
     res = logic.apply(candidate, normalized.action, rng, {actorId:normalized.actorId,source,timeContext,stockTime});
@@ -531,6 +579,21 @@ function runAction(room, socket, rawAction, source = 'player', offlineActorId = 
     const error = '操作未产生变化';
     if (socket) socket.emit('error', { message: error });
     return { ok: false, error };
+  }
+  if (v2 && ledgerAudit.isAuditEnabled()) {
+    const auditFn = typeof room.ledgerAuditHook === 'function'
+      ? (b, s, ev, ctx) => room.ledgerAuditHook(b, s, ev, ctx, auditCandidate)
+      : auditCandidate;
+    auditResult = auditFn(beforeBalances, afterState, res.events || [], {
+      actionId: rawAction?.actionId || `${source}:${normalized.action.type}`,
+      source: trustedBot ? 'bot' : offlineActorId ? 'offline' : source,
+      elapsedMs: timeContext?.mode === 'quick' ? timeContext.elapsedMs : null,
+    });
+    if (!auditResult.ok) {
+      const error = '账务审计未通过，已隔离本次候选变更: ' + (auditResult.firstError || auditResult.errors[0]);
+      if (socket) socket.emit('error', { message: error });
+      return { ok: false, code: 'LEDGER_AUDIT_FAILED', error, audit: auditResult };
+    }
   }
   try {
     if(afterState.status!=='over'&&closeRouteDeadline(room,routeTime(room)))return {ok:false,code:'OVER',error:'总时限已到，未提交的选择已取消'};
@@ -860,4 +923,4 @@ if (require.main === module) {
   setInterval(() => sweepRooms(), SWEEP_INTERVAL_MS);
 }
 
-module.exports = { defaultAction, app, server, io, rooms, totalAssets, shouldSweepRoom, sweepRooms, runAction, startTimer, emitGame, finalizeGame, assertEconomy, advanceRouteTime, closeQuickGame, stopQuickTimers };
+module.exports = { defaultAction, app, server, io, rooms, totalAssets, shouldSweepRoom, sweepRooms, runAction, startTimer, emitGame, finalizeGame, assertEconomy, advanceRouteTime, closeQuickGame, stopQuickTimers, auditCandidate, runBotDecision };

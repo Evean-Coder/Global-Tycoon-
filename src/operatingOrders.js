@@ -1,5 +1,6 @@
 'use strict';
 const econ=require('./economy'),{balanced}=require('./managementRules');
+const {attachLedgerEntry}=require('./ledgerAudit');
 function validTarget(s,order){
  const p=s.players.find(p=>p.id===order.playerId);
  if(!p?.alive||s.phase==='game_over'||s.status==='over')return false;
@@ -33,7 +34,9 @@ function start(s,p,q,events){
  const order={orderId:s.gameId+':order:'+s.turnId+':'+p.id,playerId:p.id,targetKind:q.targetKind,targetId:q.targetId,listingEpoch:q.listingEpoch,createdTurnId:s.turnId,upfront:q.finalAmount,paymentEach:q.paymentEach,paymentsRemaining:2,lastPaidTurnId:null,startedLapEpoch:p.opportunities.lapEpoch,cancelledReason:null};
  if(q.scheduleRevision)Object.assign(order,{scheduleRevision:q.scheduleRevision,baseProfit:q.baseProfit,scheduledPayments:q.scheduledPayments.slice(),nextPaymentIndex:0,principalOutstanding:q.finalAmount,profitPaid:0,ownershipEpoch:q.ownershipEpoch});
  s.operatingOrders=s.operatingOrders.filter(o=>o.playerId!==p.id);s.operatingOrders.push(order);
- events.push({type:'management',kind:'order_started',playerId:p.id,targetId:q.targetId,orderId:order.orderId,turnId:s.turnId,amount:q.finalAmount,text:p.name+' 启动 '+q.targetId+' 经营订单，预付 '+q.finalAmount});
+ const ev={type:'management',kind:'order_started',playerId:p.id,targetId:q.targetId,orderId:order.orderId,turnId:s.turnId,amount:q.finalAmount,text:p.name+' 启动 '+q.targetId+' 经营订单，预付 '+q.finalAmount};
+ attachLedgerEntry(s,ev,{type:'order_upfront',from:p.id,to:'bank',amount:q.finalAmount,assetId:q.targetId});
+ events.push(ev);
 }
 function settleAtTurnStart(s,p,events){
  if(!balanced(s))return;clean(s,events);
@@ -43,7 +46,9 @@ function settleAtTurnStart(s,p,events){
  p.cash=econ.safe(p.cash+payment);order.paymentsRemaining--;order.lastPaidTurnId=s.turnId;
  if(order.scheduleRevision){order.nextPaymentIndex++;order.principalOutstanding-=principal;order.profitPaid+=profit;}
  const world=require('./worldEvents').effectRules(s),bonus=s.world?.active?.type==='stable'?Math.min(world.orderCap,econ.rounded(payment,world.orderPercent)):0;
- if(bonus){p.cash=econ.safe(p.cash+bonus);events.push({type:'news',kind:'world_order_reward',settlementId:order.orderId+':news:'+s.turnId,playerId:p.id,amount:bonus,text:p.name+' 订单扶持奖励 '+bonus});}
- events.push({type:'management',kind:'order_payment',orderId:order.orderId,turnId:s.turnId,settlementId:order.orderId+':'+s.turnId,playerId:p.id,targetId:order.targetId,amount:payment,...(order.scheduleRevision?{principal,profit,newsBonus:bonus}:{}),text:p.name+' 收到 '+order.targetId+' 订单款 '+payment+(order.scheduleRevision?'（本金 '+principal+'，利润 '+profit+'）':'')+'，剩余 '+order.paymentsRemaining+' 次'});
+ if(bonus){p.cash=econ.safe(p.cash+bonus);const bev={type:'news',kind:'world_order_reward',settlementId:order.orderId+':news:'+s.turnId,playerId:p.id,amount:bonus,text:p.name+' 订单扶持奖励 '+bonus};attachLedgerEntry(s,bev,{type:'world_order_reward',from:'bank',to:p.id,amount:bonus,assetId:order.targetId});events.push(bev);}
+ const ev={type:'management',kind:'order_payment',orderId:order.orderId,turnId:s.turnId,settlementId:order.orderId+':'+s.turnId,playerId:p.id,targetId:order.targetId,amount:payment,...(order.scheduleRevision?{principal,profit,newsBonus:bonus}:{}),text:p.name+' 收到 '+order.targetId+' 订单款 '+payment+(order.scheduleRevision?'（本金 '+principal+'，利润 '+profit+'）':'')+'，剩余 '+order.paymentsRemaining+' 次'};
+ attachLedgerEntry(s,ev,{type:'order_payment',from:'bank',to:p.id,amount:payment,assetId:order.targetId});
+ events.push(ev);
 }
 module.exports={quote,start,clean,cancel,settleAtTurnStart};

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>环球大亨 · 资本博弈</title>
-  <link rel="stylesheet" href="style.css?v=atlas55" />
+  <link rel="stylesheet" href="style.css?v=v3exp1" />
   <meta name="theme-color" content="#e9dfc5" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
@@ -18,6 +18,7 @@
     <button id="btnSound" type="button" aria-haspopup="dialog" aria-label="声音设置" title="声音设置">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8m3-11q6 7 0 14"/><path class="silent" d="m16 10 5 5m0-5-5 5"/></svg>
     </button>
+    <button id="btnGuide" class="ghost" type="button">新手教学</button>
     <button id="btnRules" class="ghost">规则速查</button>
   </header>
   <dialog id="soundPanel" aria-labelledby="soundTitle">
@@ -120,6 +121,7 @@
   <!-- 游戏 -->
   <section id="view-game" class="view hidden">
     <div id="waitBanner" class="hidden"></div>
+    <section id="v3StatusBar" class="v3-status-bar hidden" aria-label="阶段与开市进度" role="status" aria-live="polite"></section>
     <section id="quickClockBar" class="quick-clock-bar hidden" aria-label="整局时间">
       <span>快速模式 · 整局剩余 <strong id="quickTimer">30:00</strong></span>
       <span id="quickEndHint">到时封盘，按净资产排名</span>
@@ -288,7 +290,8 @@
   <script src="stock-investment-view.js?v=20261026-phone-fit"></script>
   <script src="turn-experience-view.js?v=20261026-phone-fit"></script>
   <script src="management-economy-view.js?v=20261026-phone-fit"></script>
-  <script src="game-audio.js?v=atlas54"></script>
-  <script src="client.js?v=atlas54"></script>
+  <script src="v3-experience.js?v=v3exp1"></script>
+  <script src="game-audio.js?v=v3exp1"></script>
+  <script src="client.js?v=v3exp1"></script>
 </body>
 </html>

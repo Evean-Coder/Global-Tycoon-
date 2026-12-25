@@ -54,7 +54,7 @@ test('远航预告→收费不足→抵押自救→换人→自然终局记录�
  ending.phase='stock';ending.pending={playerId:'p0',after:'end'};st.openStockWindow(ending,'p0');await h.fixture(ending);
  await a.click('#btnStockSkip');await a.waitForFunction(()=>game.phase==='self_rescue');
  assert.equal(h.room.state.players[0].cash,-1500);assert.ok((await a.textContent('#modalBody')).includes('1,500'));
- await a.getByRole('button',{name:'抵押 +￥10,000',exact:true}).click();await a.waitForFunction(()=>game.turnIndex===1);
+ await a.getByRole('button',{name:/^抵押 \+￥10,000（余缺 ￥[\d,]+）$/}).click();await a.waitForFunction(()=>game.turnIndex===1);
  assert.equal(h.room.state.players[0].cash,8500);assert.equal(h.room.events.filter(e=>e.kind==='travel_expense').length,1);
  await b.evaluate(()=>sendAction({type:'surrender'}));await a.waitForFunction(()=>game.status==='over');
  assert.equal(h.room.gameRecord.stats.economy.travelExpenses,1500);

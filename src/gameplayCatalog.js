@@ -14,7 +14,18 @@ const NEWS_V2={
  aviation:{name:'航空促销',description:'付费机票优惠40%；与飞行常客、任务券合计最多60%，机场通行费不变。'},
  stable:{name:'订单扶持期',description:'实际收到经营订单款时额外奖励10%，每次最多150；取消、未收款和封盘不奖励。'}
 };
-const catalogForWorld=s=>s.worldRevision==='world-news-v2'?NEWS_V2:NEWS;
+const catalogForWorld=s=>{
+ const base=s.worldRevision==='world-news-v2'?NEWS_V2:NEWS;
+ const v3r=require('./rulesSnapshot').getV3Rules(s);
+ if(v3r&&v3r.useRegionRentNews===false){
+  return {
+   ...base,
+   boom:{...base.boom,description:'本局由全局租金阶段替代，地区租金资讯不叠加。'},
+   slowdown:{...base.slowdown,description:'本局由全局租金阶段替代，地区租金资讯不叠加。'},
+  };
+ }
+ return base;
+};
 const OPPORTUNITIES = [
  ['H1','地产','远程施工','每圈一次，等待掷骰时给自有非抵押城市建一级房，无需到达；支付实际费用。'],
  ['H2','地产','标准化施工','每圈首次成功建房优惠原费用10%，最多1500。'],

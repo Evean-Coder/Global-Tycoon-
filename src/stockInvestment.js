@@ -2,6 +2,7 @@
 // Each issued share retains its source ceiling through player transfers.
 const econ=require('./economy');
 const rs=require('./rulesSnapshot');
+const {attachLedgerEntry}=require('./ledgerAudit');
 const REVISION='stock-investment-v2';
 const enabled=s=>s?.stockInvestmentRevision===REVISION;
 const rulesOf=s=>s?rs.getV3Rules(s):null;
@@ -46,13 +47,15 @@ function planTrade(s,pid,ctx,orders){
 }
 function applyTrade(s,q,events){
  if(q.revision!==s.revision)throw new Error('交易计划已失效');const p=player(s,q.pid);p.cash=econ.safe(p.cash+q.proceeds-q.cost);
- for(const o of q.orders){const st=s.stocks[o.cityId],seq=++s.stockAcquisitionSeq;for(const id of o.unitIds){const u=st.units[id];if(o.side==='buy')Object.assign(u,{holderId:p.id,bankBasis:st.price,paidCost:st.price,acquiredSeq:seq});else Object.assign(u,{holderId:null,bankBasis:0,paidCost:0,acquiredSeq:seq});}ledger(s,p.id,o.cityId,o.side==='buy'?'systemBuyCost':'bankSaleNet',o.amount);events.push({type:'stock',kind:'stock_trade',playerId:p.id,cityId:o.cityId,shares:o.shares,side:o.side,amount:o.amount,unitPrice:o.amount/o.shares,fee:0,text:p.name+' '+(o.side==='buy'?'买入':'银行回收')+o.cityId+' '+o.shares+'股，'+o.amount});}
+ for(const o of q.orders){const st=s.stocks[o.cityId],seq=++s.stockAcquisitionSeq;for(const id of o.unitIds){const u=st.units[id];if(o.side==='buy')Object.assign(u,{holderId:p.id,bankBasis:st.price,paidCost:st.price,acquiredSeq:seq});else Object.assign(u,{holderId:null,bankBasis:0,paidCost:0,acquiredSeq:seq});}ledger(s,p.id,o.cityId,o.side==='buy'?'systemBuyCost':'bankSaleNet',o.amount);const ev={type:'stock',kind:'stock_trade',playerId:p.id,cityId:o.cityId,shares:o.shares,side:o.side,amount:o.amount,unitPrice:o.amount/o.shares,fee:0,text:p.name+' '+(o.side==='buy'?'买入':'银行回收')+o.cityId+' '+o.shares+'股，'+o.amount};attachLedgerEntry(s,ev,{type:o.side==='buy'?'stock_buy':'stock_bank_exit',from:o.side==='buy'?p.id:'bank',to:o.side==='buy'?'bank':p.id,amount:o.amount,assetId:o.cityId});events.push(ev);}
  if(q.ctx.kind==='go'){s.stockWindow.boughtByCity=q.by;s.stockWindow.boughtTotal=q.total;}else{const t={...quota(s,p.id)};t.boughtTotal=q.total;t.boughtCityId=Object.keys(q.by)[0]||null;p.stockTurnQuota=t;}sync(s);
 }
 function bankSell(s,pid,id,n,events,mode='ordinary'){
  const units=select(s,pid,id,n),amount=exit(s,pid,id,n,mode),p=player(s,pid);econ.safe(p.cash+amount);p.cash+=amount;
  for(const u of units)Object.assign(u,{holderId:null,bankBasis:0,paidCost:0,acquiredSeq:++s.stockAcquisitionSeq});ledger(s,pid,id,'bankSaleNet',amount);sync(s);
- events.push({type:'stock',kind:mode==='clear'?'stock_liquidation':'stock_trade',side:'sell',playerId:pid,cityId:id,shares:n,amount,fee:0,text:p.name+' '+id+' '+(mode==='clear'?'清算':'银行回收')+' '+n+'股，到账 '+amount});return amount;
+ const ev={type:'stock',kind:mode==='clear'?'stock_liquidation':'stock_trade',side:'sell',playerId:pid,cityId:id,shares:n,amount,fee:0,text:p.name+' '+id+' '+(mode==='clear'?'清算':'银行回收')+' '+n+'股，到账 '+amount};
+ attachLedgerEntry(s,ev,{type:mode==='clear'?'stock_liquidation':'stock_bank_exit',from:'bank',to:pid,amount,assetId:id});
+ events.push(ev);return amount;
 }
 function listing(s,id){const st=s.stocks[id];st.units.forEach(u=>Object.assign(u,{holderId:null,bankBasis:0,paidCost:0,acquiredSeq:0}));Object.assign(st,{listingEpoch:st.listingEpoch+1,clearedEpoch:null,clearing:false,listingRoundIndex:s.roundFlow.index,roundRent:0,roundRentCount:0,rentHistory:[],rentHistoryV2:[],lastDividendPerShare:0,lastDividend:{rentalPerShare:0,bankPerShare:0}});sync(s);refresh(s,id);}
 function round(s,roundId,events){if(s.lastQuotedRound===roundId)return;s.lastQuotedRound=roundId;const win=rulesOf(s)?.stock.windowRounds??3;for(const [id,st]of Object.entries(s.stocks)){if(!s.cities[id].ownerId||st.clearing)continue;if(roundId>st.listingRoundIndex)st.rentHistoryV2=[...st.rentHistoryV2,{roundId,amount:st.roundRent,count:st.roundRentCount}].slice(-win);st.roundRent=0;st.roundRentCount=0;st.rentHistory=st.rentHistoryV2.map(r=>r.amount);const previous=st.price;refresh(s,id);if(previous!==st.price)events.push({type:'stock',kind:'price_update',cityId:id,amount:st.price-previous,text:id+' 股票报价 '+st.price});}}

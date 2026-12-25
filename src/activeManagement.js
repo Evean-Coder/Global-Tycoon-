@@ -1,5 +1,6 @@
 'use strict';
 const econ=require('./economy'),stocks=require('./stocks');
+const {attachLedgerEntry}=require('./ledgerAudit');
 const {REVISION,REQUIRED_REVISION,LEGACY_REVISION,modern,optional,balanced,enabled}=require('./managementRules');
 function quota(p){const r=p.activeManagement,epoch=p.opportunities.lapEpoch;return r.lapEpoch===epoch?r:{...r,lapEpoch:epoch,promotionStartedLap:false,stockBoughtTotal:0,stockBoughtByCity:{}};}
 function writable(p){const q=quota(p);p.activeManagement=q;return q;}
@@ -46,7 +47,9 @@ function apply(s,p,a,events){
   p.cash=econ.safe(p.cash-q.finalAmount);r.promotionStartedLap=true;
   s.promotions=s.promotions.filter(x=>x.playerId!==p.id);
   s.promotions.push({promotionId:s.gameId+':promotion:'+s.turnId,playerId:p.id,cityId:a.cityId,reward:q.reward,expiresAfterCompleteRound:q.expiresAfterCompleteRound,remainingRewards:q.remainingRewards,processedIds:[]});
-  events.push({type:'promotion',playerId:p.id,cityId:a.cityId,amount:q.finalAmount,text:p.name+' 启动 '+a.cityId+' 限时促销，支出 '+q.finalAmount});
+  const ev={type:'promotion',playerId:p.id,cityId:a.cityId,amount:q.finalAmount,text:p.name+' 启动 '+a.cityId+' 限时促销，支出 '+q.finalAmount};
+  attachLedgerEntry(s,ev,{type:'promotion_cost',from:p.id,to:'bank',amount:q.finalAmount,assetId:a.cityId});
+  events.push(ev);
  }
  r.usedTurnId=s.turnId;
 }
@@ -55,7 +58,9 @@ function reward(s,receipt,events){
  clean(s,events);const a=s.promotions.find(x=>x.promotionId===receipt.promotionId),p=s.players.find(x=>x.id===a?.playerId);
  if(!a||a.processedIds.includes(receipt.settlementId))return;
  p.cash=econ.safe(p.cash+a.reward);a.processedIds.push(receipt.settlementId);a.remainingRewards--;
- events.push({type:'promotion',kind:'promotion_reward',settlementId:receipt.settlementId,playerId:p.id,cityId:a.cityId,amount:a.reward,text:p.name+' 促销奖励 '+a.reward});
+ const ev={type:'promotion',kind:'promotion_reward',settlementId:receipt.settlementId,playerId:p.id,cityId:a.cityId,amount:a.reward,text:p.name+' 促销奖励 '+a.reward};
+ attachLedgerEntry(s,ev,{type:'promotion_reward',from:'bank',to:p.id,amount:a.reward,assetId:a.cityId});
+ events.push(ev);
  clean(s,events);
 }
 function rentCompleted(s,q,settlementId,events){
@@ -64,7 +69,7 @@ function rentCompleted(s,q,settlementId,events){
  if(s.players.find(x=>x.id===q.playerId).cash<0)s.promotionReceipts.push(receipt);else reward(s,receipt,events);
 }
 function resolveReceipts(s,events){if(!enabled(s))return;clean(s,events);s.promotionReceipts=s.promotionReceipts.filter(r=>{const p=s.players.find(x=>x.id===r.tenantId);if(!p?.alive)return false;if(p.cash<0)return true;reward(s,r,events);return false;});}
-function view(s,id){
+function view(s,id,elapsedMs=null){
  if(!enabled(s))return null;const p=s.players.find(x=>x.id===id);if(!p)return null;const quotes=[];
  for(const cid of Object.keys(s.cities)){
   if(s.cities[cid].ownerId===id)for(const type of [balanced(s)?'active_order':'active_promote','active_build'])quotes.push({type,cityId:cid,...(type==='active_order'?{targetKind:'city'}:{}),...quote(s,id,type,cid,undefined,type==='active_order'?'city':undefined)});
@@ -76,11 +81,12 @@ function view(s,id){
   for(const c of Object.values(s.cities).filter(c=>c.ownerId===id&&period?.publishedRegions.includes(c.continent)&&period.status==='open')){
    const input={periodId:period.periodId,region:c.continent,cityId:c.id},tokens={};let first=null;
    for(let amount=100;amount<=3000;amount+=100){const q=competition.quoteBid(s,id,{...input,amount});if(q.ok){tokens[amount]=q.quoteVersion;if(!first)first=q;}}
-   quotes.push({type:'active_competition_bid',...input,...(first||{ok:false,reason:competition.quoteBid(s,id,{...input,amount:100}).reason}),bidTokensByAmount:tokens,...(first?{preview:require('./competitionPreview').previewOwnerCashflow(s,id,c.id)}:{})});
+   quotes.push({type:'active_competition_bid',...input,...(first||{ok:false,reason:competition.quoteBid(s,id,{...input,amount:100}).reason}),bidTokensByAmount:tokens,...(first?{preview:require('./competitionPreview').previewOwnerCashflow(s,id,c.id,elapsedMs)}:{})});
   }
  }
+ const cooldownLaps=require('./rulesSnapshot').getV3Rules(s)?.building.cooldownLaps??3;
  const executable=quotes.some(q=>q.ok),required=modern(s)&&!require('./turnExperience').enabled(s)&&executable,last=p.activeManagement.lastRemoteBuildLap;
- return {optional:optional(s),skippedThisTurn:optional(s)&&p.activeManagement.skippedTurnId===s.turnId,mandatory:modern(s)&&!optional(s),required,available:eligible(s,p),usedThisTurn:p.activeManagement.usedTurnId===s.turnId,reason:optional(s)&&p.activeManagement.skippedTurnId===s.turnId?'本回合已放弃经营':p.activeManagement.usedTurnId===s.turnId?'本回合已完成一项经营':executable?(optional(s)?(require('./turnExperience').enabled(s)?'可经营一项，也可直接掷骰':'请执行一项经营，或放弃后掷骰'):'请先完成一项经营再掷骰'):eligible(s,p)?'当前所有项目均不可执行，可直接掷骰；详情查看各城市原因':'仅本人正常掷骰前可经营',quota:quota(p),quotes,...(balanced(s)?{balanced:true,remoteBuildLapsRemaining:last===null?0:Math.max(0,last+3-p.opportunities.lapEpoch),lastRemoteBuildCityId:p.activeManagement.lastRemoteBuildCityId,order:s.operatingOrders.find(o=>o.playerId===id)||null,investment:p.activeInvestment}: {})};
+ return {optional:optional(s),skippedThisTurn:optional(s)&&p.activeManagement.skippedTurnId===s.turnId,mandatory:modern(s)&&!optional(s),required,available:eligible(s,p),usedThisTurn:p.activeManagement.usedTurnId===s.turnId,reason:optional(s)&&p.activeManagement.skippedTurnId===s.turnId?'本回合已放弃经营':p.activeManagement.usedTurnId===s.turnId?'本回合已完成一项经营':executable?(optional(s)?(require('./turnExperience').enabled(s)?'可经营一项，也可直接掷骰':'请执行一项经营，或放弃后掷骰'):'请先完成一项经营再掷骰'):eligible(s,p)?'当前所有项目均不可执行，可直接掷骰；详情查看各城市原因':'仅本人正常掷骰前可经营',quota:quota(p),quotes,...(balanced(s)?{balanced:true,remoteBuildLapsRemaining:last===null?0:Math.max(0,last+cooldownLaps-p.opportunities.lapEpoch),lastRemoteBuildCityId:p.activeManagement.lastRemoteBuildCityId,order:s.operatingOrders.find(o=>o.playerId===id)||null,investment:p.activeInvestment}: {})};
 }
 function required(s,id){return modern(s)&&!!view(s,id)?.required;}
 function timeoutAction(s,id){const q=view(s,id)?.quotes.filter(q=>q.ok).sort((a,b)=>a.finalAmount-b.finalAmount||a.type.localeCompare(b.type)||a.cityId.localeCompare(b.cityId)||(a.shares||0)-(b.shares||0))[0];return q?{type:q.type,cityId:q.cityId,shares:q.shares,listingEpoch:q.listingEpoch,quoteVersion:q.quoteVersion,...(q.targetKind?{targetKind:q.targetKind}:{})}:null;}

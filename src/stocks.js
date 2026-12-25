@@ -2,6 +2,7 @@
 const econ=require('./economy');
 const opp=require('./opportunities');
 const {modern}=require('./managementRules');
+const {attachLedgerEntry}=require('./ledgerAudit');
 function syncHolders(s){for(const p of s.players)p.stocks=Object.fromEntries(Object.entries(s.stocks).filter(([,st])=>(st.holders[p.id]||0)>0).map(([id,st])=>[id,st.holders[p.id]]));}
 function refreshPrice(s,id,reason){
  if(require('./stockInvestment').enabled(s)){require('./stockInvestment').refresh(s,id);return;}
@@ -45,7 +46,9 @@ function settleCityDividend(s,id,reason,settlementId,events){
  for(const p of s.players.filter(p=>p.alive)){
   const shares=st.holders[p.id]||0,amount=per*shares;
   if(!amount)continue;p.cash=econ.safe(p.cash+amount);distributed+=amount;
-  events.push({type:'dividend',kind:'dividend',settlementId:settlementId+':'+p.id,playerId:p.id,cityId:id,amount,perShare:per,shares,text:p.name+' 获得 '+id+' 基础股息 '+amount});
+  const ev={type:'dividend',kind:'dividend',settlementId:settlementId+':'+p.id,playerId:p.id,cityId:id,amount,perShare:per,shares,text:p.name+' 获得 '+id+' 基础股息 '+amount};
+  attachLedgerEntry(s,ev,{type:'stock_dividend',from:'bank',to:p.id,amount,assetId:id});
+  events.push(ev);
   if(opp.has(p,'H4')){
    const bonus=Math.min(Math.max(0,(modern(s)?3000:1000)-opp.used(p,'H4')),econ.rounded(amount,modern(s)?50:20));
    if(bonus){opp.consume(p,'H4',bonus);econ.reward(s,p,bonus,'H4',events,'稳健股息');}
@@ -54,7 +57,7 @@ function settleCityDividend(s,id,reason,settlementId,events){
  }
  const remainder=fund-distributed,owner=s.players.find(p=>p.id===c.ownerId&&p.alive);
  if(owner&&reason!=='bank_clear')owner.cash=econ.safe(owner.cash+remainder);
- if(remainder)events.push({type:'dividend',kind:'retained_income',settlementId:settlementId+':retained',playerId:owner&&reason!=='bank_clear'?owner.id:null,cityId:id,amount:remainder,text:id+' 保留经营收益 '+remainder+' 归'+(owner&&reason!=='bank_clear'?owner.name:'银行')});
+ if(remainder){const ev={type:'dividend',kind:'retained_income',settlementId:settlementId+':retained',playerId:owner&&reason!=='bank_clear'?owner.id:null,cityId:id,amount:remainder,text:id+' 保留经营收益 '+remainder+' 归'+(owner&&reason!=='bank_clear'?owner.name:'银行')};if(owner&&reason!=='bank_clear')attachLedgerEntry(s,ev,{type:'retained_income',from:'bank',to:owner.id,amount:remainder,assetId:id});events.push(ev);}
  st.dividendFund=0;st.lastDividendPerShare=per;refreshPrice(s,id,'发放分红');
 }
 function openStockWindow(s,playerId){
@@ -75,7 +78,10 @@ function applyBuy(s,playerId,cityId,shares,amount,events){
  const st=validateBuy(s,playerId,cityId,shares),p=s.players.find(x=>x.id===playerId);
  if(!Number.isSafeInteger(amount)||amount<0||p.cash<amount)throw new Error('现金不足');
  econ.safe(p.cash-amount);p.cash-=amount;st.holders[playerId]=(st.holders[playerId]||0)+shares;syncHolders(s);
- const fee=amount-shares*st.price;events.push({type:'stock',kind:'stock_trade',active:true,playerId,cityId,shares,side:'buy',unitPrice:st.price,amount,fee,text:p.name+' 主动买入 '+cityId+' '+shares+'股，总额 '+amount+'，手续费 '+fee});
+ const fee=amount-shares*st.price;
+ const ev={type:'stock',kind:'stock_trade',active:true,playerId,cityId,shares,side:'buy',unitPrice:st.price,amount,fee,text:p.name+' 主动买入 '+cityId+' '+shares+'股，总额 '+amount+'，手续费 '+fee};
+ attachLedgerEntry(s,ev,{type:'stock_buy',from:playerId,to:'bank',amount,assetId:cityId});
+ events.push(ev);
 }
 function planStockTrade(s,playerId,windowId,orders){
  if(require('./stockInvestment').enabled(s))return require('./stockInvestment').planTrade(s,playerId,typeof windowId==='object'?windowId:{kind:'go',id:windowId},orders);
@@ -102,7 +108,9 @@ function applyStockTrade(s,q,events){
  if(require('./stockInvestment').enabled(s)){require('./stockInvestment').applyTrade(s,q,events);return;}
  const p=s.players.find(p=>p.id===q.playerId);p.cash=econ.safe(p.cash+q.proceeds-q.cost);
  for(const o of q.orders){const st=s.stocks[o.cityId];if(o.side==='sell')require('./activeInvestment').reduce(s,p.id,o.cityId,o.shares);st.holders[p.id]=(st.holders[p.id]||0)+(o.side==='buy'?o.shares:-o.shares);
- events.push({type:'stock',kind:'stock_trade',playerId:p.id,cityId:o.cityId,shares:o.shares,side:o.side,unitPrice:s.stockWindow.prices[o.cityId],amount:o.shares*s.stockWindow.prices[o.cityId],text:p.name+' '+(o.side==='buy'?'买入':'卖出')+o.cityId+' '+o.shares+'股，总额 '+o.shares*s.stockWindow.prices[o.cityId]});}
+ const ev={type:'stock',kind:'stock_trade',playerId:p.id,cityId:o.cityId,shares:o.shares,side:o.side,unitPrice:s.stockWindow.prices[o.cityId],amount:o.shares*s.stockWindow.prices[o.cityId],text:p.name+' '+(o.side==='buy'?'买入':'卖出')+o.cityId+' '+o.shares+'股，总额 '+o.shares*s.stockWindow.prices[o.cityId]};
+ attachLedgerEntry(s,ev,{type:o.side==='buy'?'stock_buy':'stock_bank_exit',from:o.side==='buy'?p.id:'bank',to:o.side==='buy'?'bank':p.id,amount:o.shares*s.stockWindow.prices[o.cityId],assetId:o.cityId});
+ events.push(ev);}
  s.stockWindow.boughtByCity=q.boughtByCity;s.stockWindow.boughtTotal=q.boughtTotal;syncHolders(s);
 }
 function planTransfer(s, fromId, targetId, items, cash) {
@@ -122,13 +130,17 @@ function applyTransfer(s,q,events){
  // 所有股份与现金均在计划阶段校验后统一提交。
  for(const i of q.items){const st=s.stocks[i.cityId];require('./activeInvestment').reduce(s,from.id,i.cityId,1);st.holders[from.id]--;st.holders[target.id]=(st.holders[target.id]||0)+1;}
  from.cash+=q.cash;target.cash-=q.cash;from.transferDone=true;syncHolders(s);
- events.push({type:'stock',kind:'stock_transfer',playerId:from.id,targetId:target.id,items:q.items,cash:q.cash,text:from.name+' 向 '+target.name+' 转让股份，协商金额 '+q.cash});
+ const ev={type:'stock',kind:'stock_transfer',playerId:from.id,targetId:target.id,items:q.items,cash:q.cash,text:from.name+' 向 '+target.name+' 转让股份，协商金额 '+q.cash};
+ attachLedgerEntry(s,ev,{type:'stock_transfer',from:target.id,to:from.id,amount:q.cash,assetId:q.items[0]?.cityId||'stock'});
+ events.push(ev);
 }
 function enforceOwnerStockCap(s,p,id,events){
  if(require('./stockInvestment').enabled(s)){const held=s.stocks[id].holders[p.id]||0;if(held>2)require('./stockInvestment').bankSell(s,p.id,id,held-2,events,'forcedOwner');return;}
  const st=s.stocks[id],held=st.holders[p.id]||0;if(held<=4)return;
  const extra=held-4;require('./activeInvestment').reduce(s,p.id,id,extra);st.holders[p.id]=4;p.cash=econ.safe(p.cash+extra*st.price);syncHolders(s);
- events.push({type:'stock',kind:'stock_trade',playerId:p.id,cityId:id,shares:extra,unitPrice:st.price,amount:extra*st.price,text:p.name+' 超过本城四股，按派息后报价卖出 '+extra+' 股'});
+ const ev={type:'stock',kind:'stock_trade',playerId:p.id,cityId:id,shares:extra,unitPrice:st.price,amount:extra*st.price,text:p.name+' 超过本城四股，按派息后报价卖出 '+extra+' 股'};
+ attachLedgerEntry(s,ev,{type:'stock_forced_exit',from:'bank',to:p.id,amount:extra*st.price,assetId:id});
+ events.push(ev);
 }
 function transferCity(s,{cityId,newOwnerId},events){
  const c=s.cities[cityId],st=s.stocks[cityId],p=s.players.find(p=>p.id===newOwnerId);
@@ -152,7 +164,9 @@ function clearCityToBank(s,{cityId},events){
  for(const p of s.players.filter(p=>p.alive)){
   const shares=st.holders[p.id]||0;if(!shares)continue;
   const amount=shares*unit;p.cash=econ.safe(p.cash+amount);
-  events.push({type:'stock',kind:'stock_liquidation',cityId,playerId:p.id,amount,shares,unitPrice:unit,text:p.name+' '+cityId+' 股票清算 '+amount});
+  const ev={type:'stock',kind:'stock_liquidation',cityId,playerId:p.id,amount,shares,unitPrice:unit,text:p.name+' '+cityId+' 股票清算 '+amount};
+  attachLedgerEntry(s,ev,{type:'stock_liquidation',from:'bank',to:p.id,amount,assetId:cityId});
+  events.push(ev);
  }
  st.holders={};st.dividendFund=0;st.rentHistory=[];st.roundRent=0;st.clearing=false;st.clearedEpoch=st.listingEpoch;
  require('./activeInvestment').clearListing(s,cityId);

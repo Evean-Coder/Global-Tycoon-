@@ -1,6 +1,7 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const rules=require('./managementEconomyRules');
+const {attachLedgerEntry}=require('./ledgerAudit');
 const REGIONS=['非洲','大洋洲','欧洲','美洲','亚洲'];
 const player=(s,id)=>s.players.find(p=>p.id===id);
 const sourceValid=(s,b)=>player(s,b.playerId)?.alive&&s.cities[b.cityId]?.ownerId===b.playerId&&!s.cities[b.cityId].mortgaged&&s.stocks[b.cityId]?.listingEpoch===b.listingEpoch&&s.cities[b.cityId].ownershipEpoch===b.ownershipEpoch;
@@ -66,7 +67,9 @@ function commitClose(s,plan,events=[]){
    publicBids.push(entry.reason?{playerId:b.playerId,reason:entry.reason}:{playerId:b.playerId,cityId:b.cityId,amount:b.amount,status:b.status});
    if(b.status==='won'){const owner=player(s,b.playerId);owner.cash-=b.amount;cc.lastWinnerByRegion[b.region]=b.playerId;winning={playerId:b.playerId,cityId:b.cityId,amount:b.amount};cc.advantages.push({advantageId:b.bidId,periodId:p.periodId,playerId:b.playerId,region:b.region,cityId:b.cityId,listingEpoch:b.listingEpoch,ownershipEpoch:b.ownershipEpoch,startsRound:p.activeFromRound,expiresAfterRound:p.activeThroughRound,remainingHits:2,endedReason:null,lastSettlementId:null});}
   }
-  events.push({type:'management',kind:'competition_period_closed',periodId:p.periodId,periodRound:p.bidRound,region:result.region,bids:publicBids,winner:winning,text:result.region+' 商业竞争'+(winning?'：'+player(s,winning.playerId).name+'以'+winning.amount+'中标 '+winning.cityId:'流标')});
+  const ev={type:'management',kind:'competition_period_closed',periodId:p.periodId,periodRound:p.bidRound,region:result.region,bids:publicBids,winner:winning,text:result.region+' 商业竞争'+(winning?'：'+player(s,winning.playerId).name+'以'+winning.amount+'中标 '+winning.cityId:'流标')};
+  if(winning)attachLedgerEntry(s,ev,{type:'competition_bid',from:winning.playerId,to:'bank',amount:winning.amount,assetId:winning.cityId});
+  events.push(ev);
  }
  p.status='closed';cc.lastClosedPeriodId=p.periodId;
 }

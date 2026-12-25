@@ -1,5 +1,6 @@
 'use strict';
 const inv=require('./stockInvestment'),econ=require('./economy');
+const {attachLedgerEntry}=require('./ledgerAudit');
 const active=o=>o.status==='pending';
 function protectedCash(s,id){const p=s.pending||{},actor=p.awaiting||p.targetId||p.playerId||s.players[s.turnIndex]?.id;return ['self_rescue','buy_fundraise','auction_bid','direct_sale_ask','trade_confirm','build_decide','buy','buy_airport','flight'].includes(s.phase)&&actor===id;}
 function invalid(s,o,now){
@@ -39,7 +40,11 @@ function apply(s,pid,a,time,events){const q=validate(s,pid,a,time);
  if(!a.accept){end(q,'declined','已拒绝',events);return;}
  const units=recipientUnits(s,q),buyer=s.players.find(p=>p.id===q.buyerId),seller=s.players.find(p=>p.id===q.sellerId),seq=++s.stockAcquisitionSeq;
  buyer.cash-=q.cash;seller.cash+=q.cash-q.fee;for(const u of units)Object.assign(s.stocks[q.cityId].units[u.unitId],u,{holderId:buyer.id,acquiredSeq:seq});
- inv.ledger(s,buyer.id,q.cityId,'playerBuyCost',q.cash);inv.ledger(s,seller.id,q.cityId,'playerSaleNet',q.cash-q.fee);inv.sync(s);q.status='accepted';q.reason='已成交';events.push({type:'stock',kind:'stock_transfer',playerId:seller.id,targetId:buyer.id,cityId:q.cityId,shares:q.shares,cash:q.cash,fee:q.fee,text:seller.name+' 向 '+buyer.name+' 出售 '+q.cityId+' '+q.shares+'股，协商总价 '+q.cash+'，卖方手续费 '+q.fee});
+ inv.ledger(s,buyer.id,q.cityId,'playerBuyCost',q.cash);inv.ledger(s,seller.id,q.cityId,'playerSaleNet',q.cash-q.fee);inv.sync(s);q.status='accepted';q.reason='已成交';
+ const ev={type:'stock',kind:'stock_transfer',playerId:seller.id,targetId:buyer.id,cityId:q.cityId,shares:q.shares,cash:q.cash,fee:q.fee,text:seller.name+' 向 '+buyer.name+' 出售 '+q.cityId+' '+q.shares+'股，协商总价 '+q.cash+'，卖方手续费 '+q.fee};
+ attachLedgerEntry(s,ev,{type:'stock_transfer',from:buyer.id,to:seller.id,amount:q.cash-q.fee,assetId:q.cityId});
+ attachLedgerEntry(s,ev,{type:'stock_transfer_fee',from:buyer.id,to:'bank',amount:q.fee,assetId:q.cityId});
+ events.push(ev);
 }
 function view(s,pid){return s.stockOffers.filter(o=>[o.buyerId,o.sellerId].includes(pid)).map(o=>({offerId:o.offerId,version:o.version,makerId:o.makerId,buyerId:o.buyerId,sellerId:o.sellerId,cityId:o.cityId,shares:o.shares,cash:o.cash,fee:o.fee,status:o.status,reason:o.reason,expiresAt:o.expiresAt,recipientExit:active(o)?recipientExit(s,o):o.recipientExitRecorded}));}
 module.exports={validate,apply,sweep,cancelAll,view,protectedCash};

@@ -376,10 +376,10 @@ function decisionTimeoutMs(rules, phase) {
   return rules.decisionMs.default ?? 20000;
 }
 
-function publicRules(state) {
+function publicRules(state, capturedElapsedMs = null) {
   const rules = getV3Rules(state);
   if (!rules) return null;
-  const elapsedMs = rules.durationMs !== null ? (state.quick?.elapsedMs ?? 0) : 0;
+  const elapsedMs = rules.durationMs !== null ? (capturedElapsedMs ?? state.quick?.elapsedMs ?? 0) : 0;
   const phase = phaseAt(rules, state.roundFlow?.index || 1, elapsedMs);
   return {
     schemaVersion: rules.schemaVersion,
@@ -413,8 +413,8 @@ function isProfileEnabled(profileId, env = process.env, roomCode = null) {
   if (profileId === 'speed_s15') {
     if (!parseBoolEnv(env.V3_SPEED_S15_ENABLED)) return false;
     const allowlist = String(env.V3_SPEED_S15_ROOMS || '').split(',').map(s => s.trim()).filter(Boolean);
-    if (allowlist.length > 0 && roomCode) return allowlist.includes(String(roomCode).trim());
-    return allowlist.length === 0;
+    if (allowlist.length === 0 || !roomCode) return false;
+    return allowlist.includes(String(roomCode).trim());
   }
   return false;
 }

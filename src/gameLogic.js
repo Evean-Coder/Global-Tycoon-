@@ -446,7 +446,9 @@ function resolveCity(state, player, sq, events, rng) {
     return;
   }
   if (modern(state)) {
-    const q = economy.quoteRent(state, {playerId:player.id, cityId:sq.cityId});
+    const tc = routeTimes.get(state);
+    const elapsedMs = tc?.mode === 'quick' && Number.isFinite(tc.elapsedMs) ? tc.elapsedMs : null;
+    const q = economy.quoteRent(state, {playerId:player.id, cityId:sq.cityId, elapsedMs});
     economy.applySettlement(state, q, events);
     stocks.refreshPrice(state, sq.cityId, '待分红增加');
     if (player.cash < 0) startSelfRescue(state, player, -player.cash, events, '支付租金', {cityId:sq.cityId,recipientId:city.ownerId,amount:q.finalAmount});

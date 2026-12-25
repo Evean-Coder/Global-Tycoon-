@@ -1772,18 +1772,59 @@ function renderTurnSummary() {
 }
 function syncRoomModeCards() {
   const source = $('roomMode');
-  const selected = lobbyRequest?.event === 'setRoomMode' ? lobbyRequest.gameMode : source.value;
+  const selectedMode = lobbyRequest?.event === 'setRoomMode' ? lobbyRequest.gameMode : source.value;
+  const selectedProfile = lobbyRequest?.event === 'setRoomMode' ? (lobbyRequest.profileId ?? null) : (lastRoomState?.profileId ?? null);
   for (const radio of document.querySelectorAll('input[name="gameModeCard"]')) {
-    radio.checked = radio.value === selected;
+    radio.checked = !selectedProfile && radio.value === selectedMode;
+    radio.disabled = source.disabled;
+  }
+  const v3Box = $('v3ProfileCards');
+  if (!v3Box) return;
+  const profiles = Array.isArray(lastRoomState?.availableProfiles) ? lastRoomState.availableProfiles : [];
+  v3Box.classList.toggle('hidden', profiles.length === 0);
+  if (profiles.length === 0) { v3Box.replaceChildren(); return; }
+  const key = profiles.map(p => p.profileId + ':' + p.revision).join('|');
+  if (v3Box.dataset.profileKey !== key) {
+    v3Box.dataset.profileKey = key;
+    v3Box.replaceChildren();
+    for (const p of profiles) {
+      const lbl = document.createElement('label');
+      lbl.className = 'mode-card';
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'v3ProfileCard';
+      input.value = p.profileId;
+      input.dataset.gameMode = p.gameMode;
+      input.onchange = () => selectV3Profile(p.profileId, p.gameMode);
+      const span = document.createElement('span');
+      const title = document.createElement('strong');
+      title.textContent = p.label + (p.trial ? '（试用）' : '');
+      const d1 = document.createElement('small');
+      d1.textContent = p.durationMs ? (Math.round(p.durationMs / 60000) + '分钟 · 到时封盘') : '无整局时限 · 分档补贴';
+      const d2 = document.createElement('small');
+      d2.textContent = p.durationMs ? '提前唯一存活或净资产排名' : '最后存活者获胜';
+      span.append(title, d1, d2);
+      lbl.append(input, span);
+      v3Box.appendChild(lbl);
+    }
+  }
+  for (const radio of v3Box.querySelectorAll('input[name="v3ProfileCard"]')) {
+    radio.checked = radio.value === selectedProfile;
     radio.disabled = source.disabled;
   }
 }
 function selectRoomMode(mode) {
   const source = $('roomMode');
   if (source.disabled || !['normal','quick'].includes(mode)) { syncRoomModeCards(); return; }
-  if (source.value === mode) return;
+  if (!lastRoomState?.profileId && source.value === mode) return;
   source.value = mode;
-  source.onchange();
+  sendLobbyRequest('setRoomMode', { gameMode: mode, profileId: null, expectedSettingsRevision: lastRoomState?.settingsRevision || 0 });
+}
+function selectV3Profile(profileId, gameMode) {
+  const source = $('roomMode');
+  if (source.disabled || !profileId) { syncRoomModeCards(); return; }
+  if (lastRoomState?.profileId === profileId) return;
+  sendLobbyRequest('setRoomMode', { profileId, gameMode, expectedSettingsRevision: lastRoomState?.settingsRevision || 0 });
 }
 function syncLobbyControls() {
   const ready = socket.connected && !lobbyRequest && !restoringSession && !botRequest;
@@ -1792,13 +1833,31 @@ function syncLobbyControls() {
   $('btnCreate').disabled = !ready || !$('nickname').value.trim();
   $('btnJoin').disabled = !ready || !($('nickname').value.trim() && $('joinCode').value.trim().length === 6);
   const running=lastRoomState?.started && latestState?.phase!=='game_over';
-  $('btnStart').disabled = !ready || !lastRoomState || lastRoomState.hostId !== socket.id || lastRoomState.players.length < 2 || running;
-  $('btnAddBot').disabled=!ready||!lastRoomState||lastRoomState.hostId!==socket.id||lastRoomState.players.length>=4||running;
-  for(const b of document.querySelectorAll('[data-remove-bot]'))b.disabled=!ready||lastRoomState?.hostId!==socket.id||running;
-  $('roomMode').disabled=!ready || !lastRoomState || lastRoomState.hostId!==socket.id || running;
+  const curProfile=lastRoomState?.profileId||null;
+  const curRev=lastRoomState?.settingsRevision||0;
+  const isHost=!!lastRoomState&&lastRoomState.hostId===socket.id;
+  const unreadyHumans=curProfile&&lastRoomState?(lastRoomState.players||[]).filter(p=>p.kind!=='bot'&&!p.isHost&&(p.readyRevision??-1)!==curRev):[];
+  const myRoomPlayer=lastRoomState?.players?.find(p=>p.id===lastRoomState.myPlayerId);
+  const myReady=!!myRoomPlayer&&(myRoomPlayer.readyRevision??-1)===curRev;
+  if($('btnReady')){
+    const showReady=!!curProfile&&!isHost&&!!myRoomPlayer&&myRoomPlayer.kind!=='bot'&&!running;
+    $('btnReady').classList.toggle('hidden',!showReady);
+    $('btnReady').disabled=!ready||!showReady;
+    $('btnReady').textContent=myReady?'取消准备':'确认准备';
+  }
+  if($('readyStatus')){
+    const showStatus=!!curProfile&&!running;
+    $('readyStatus').classList.toggle('hidden',!showStatus);
+    $('readyStatus').textContent=showStatus?(unreadyHumans.length?'等待准备：'+unreadyHumans.map(p=>p.name).join('、'):'所有真人玩家已确认当前模式，可开始对局。'):'';
+  }
+  $('btnStart').disabled = !ready || !lastRoomState || !isHost || lastRoomState.players.length < 2 || running || unreadyHumans.length > 0;
+  $('btnAddBot').disabled=!ready||!lastRoomState||!isHost||lastRoomState.players.length>=4||running;
+  for(const b of document.querySelectorAll('[data-remove-bot]'))b.disabled=!ready||!isHost||running;
+  $('roomMode').disabled=!ready || !lastRoomState || !isHost || running;
   $('roomMode').value=lastRoomState?.gameMode||'normal';
   syncRoomModeCards();
-  $('modeDescription').textContent=$('roomMode').value==='quick'?'快速模式：从正式开局起计时30分钟；到时停止新操作，结清分红，按资产减抵押本金和利息后的净资产排名。':'普通模式：保持原回合节奏，最后存活者获胜。';
+  const profileDesc=curProfile==='speed_s15'?'极速试玩 S15：15分钟封盘，租金按0/3/8/12分钟分档100/110/130/150%，单层45%、95%普通退出。':curProfile==='quick_qb'?'快速模式 QB：30分钟封盘，固定10%银行股息池，保留45/20/60秒决策窗口。':curProfile==='classic_g'?'经典模式 G：无整局时限，银行股息池按轮次30%→25%→15%→10%。':null;
+  $('modeDescription').textContent=profileDesc||($('roomMode').value==='quick'?'快速模式：从正式开局起计时30分钟；到时停止新操作，结清分红，按资产减抵押本金和利息后的净资产排名。':'普通模式：保持原回合节奏，最后存活者获胜。');
   for (const [id, event, label, waiting] of [
     ['btnCreate', 'createRoom', '创建房间', '正在创建…'],
     ['btnJoin', 'joinRoom', '加入房间', '正在加入…'],
@@ -1815,9 +1874,9 @@ function syncLobbyControls() {
 }
 function sendLobbyRequest(event, data, onSuccess) {
   if (!socket.connected || lobbyRequest || restoringSession) { syncLobbyControls(); return; }
-  const request = { event, socketId: socket.id, roomCode: data.roomCode || null,gameMode:data.gameMode };
+  const request = { event, socketId: socket.id, roomCode: data.roomCode || null,gameMode:data.gameMode,profileId:data.profileId };
   lobbyRequest = request;
-  lobbyFeedback = event === 'setRoomMode' ? '正在确认模式…' : event === 'startGame' ? '正在开始对局…' : event === 'createRoom' ? '正在创建房间…' : '正在加入房间…';
+  lobbyFeedback = event === 'setRoomMode' ? '正在确认模式…' : event === 'setRoomReady' ? '正在更新准备状态…' : event === 'startGame' ? '正在开始对局…' : event === 'createRoom' ? '正在创建房间…' : '正在加入房间…';
   syncLobbyControls();
   socket.timeout(10000).emit(event, data, (err, res) => {
     if (lobbyRequest !== request || socket.id !== request.socketId) return;
@@ -1850,6 +1909,12 @@ function setupLobby() {
     });
   };
   $('btnStart').onclick = startSelectedGame;
+  if($('btnReady'))$('btnReady').onclick=()=>{
+    const rev=lastRoomState?.settingsRevision||0;
+    const myP=lastRoomState?.players?.find(p=>p.id===lastRoomState.myPlayerId);
+    const ready=(myP?.readyRevision??-1)!==rev;
+    sendLobbyRequest('setRoomReady',{ready,settingsRevision:rev});
+  };
   $('btnAddBot').onclick=()=>manageBot('addBot',{});
   $('playerList').addEventListener('click',e=>{const b=e.target.closest('[data-remove-bot]');if(b&&!b.disabled)manageBot('removeBot',{playerId:b.dataset.removeBot});});
   $('roomMode').onchange=()=>sendLobbyRequest('setRoomMode',{gameMode:$('roomMode').value});
@@ -2067,7 +2132,7 @@ function startSelectedGame(){
   if(orientationController.isPhone()&&!orientationController.isLandscape()){
     pendingLandscapeStart={roomCode:me.roomCode};orientationController.sync(false);void orientationController.request(true);return;
   }
-  sendLobbyRequest('startGame',{gameMode:lastRoomState?.gameMode||'normal'});
+  sendLobbyRequest('startGame',{gameMode:lastRoomState?.gameMode||'normal',...(lastRoomState?.profileId?{profileId:lastRoomState.profileId,settingsRevision:lastRoomState.settingsRevision||0}:{})});
 }
 function returnToRoom(){closeModal();show('view-room');syncLobbyControls();}
 function awardArt(hasWinner){
@@ -2100,9 +2165,11 @@ function renderGameOver() {
   openModal('对局结束');
 }
 function renderQuickGameOver(){
-  const result=game.quickResult,reason={time_limit:'30分钟到时封盘',normal:'最后存活者获胜',disband:'房主提前解散',idle_timeout:'无人在线，房间清理'}[result.reason]||'对局结束';
+  const mins=game?.rules?.durationMs?Math.round(game.rules.durationMs/60000):30;
+  const result=game.quickResult,reason={time_limit:mins+'分钟到时封盘',normal:'最后存活者获胜',disband:'房主提前解散',idle_timeout:'无人在线，房间清理'}[result.reason]||'对局结束';
   const winners=result.winnerIds.map(id=>escapeHTML(playerById(id)?.name||id)).join('、');
-  $('modalBody').innerHTML='<div class="winner-box">'+awardArt(result.winnerIds.length)+'<div class="cap">快速模式 · '+reason+'</div><div class="name">'+(winners||'无存活玩家')+'</div><p>'+(result.winnerIds.length>1?'并列第一 · ':'')+'用时 '+Math.floor(result.elapsedMs/60000)+'分'+Math.floor(result.elapsedMs/1000%60)+'秒</p></div>'
+  const modeCap=game?.rules?.shortLabel|| (mins===15?'极速试玩':'快速模式');
+  $('modalBody').innerHTML='<div class="winner-box">'+awardArt(result.winnerIds.length)+'<div class="cap">'+escapeHTML(modeCap)+' · '+reason+'</div><div class="name">'+(winners||'无存活玩家')+'</div><p>'+(result.winnerIds.length>1?'并列第一 · ':'')+'用时 '+Math.floor(result.elapsedMs/60000)+'分'+Math.floor(result.elapsedMs/1000%60)+'秒</p></div>'
     +'<table class="rank"><tr><th>名次</th><th>玩家</th><th>最终净资产</th></tr>'+result.ranking.map(p=>'<tr><td>'+p.rank+'</td><td>'+escapeHTML(playerById(p.playerId)?.name||p.playerId)+(p.alive?'':'（已出局）')+'</td><td>'+fmt(p.netAssets)+'</td></tr>').join('')+'</table>'
     +result.ranking.map(p=>'<details class="net-details"><summary>'+escapeHTML(playerById(p.playerId)?.name||p.playerId)+' · 资产与负债明细</summary>'+netSummaryHTML(p.summary)+'</details>').join('')
     +'<details class="net-details"><summary>未成交事项与清算</summary><p>已成立费用及成交保留；未确认事项取消。</p>'+result.cancelled.map(c=>'<p>'+escapeHTML(c.type)+(c.cityId?' · '+escapeHTML(c.cityId):'')+'：已取消</p>').join('')+'<p>已破产城市归银行：'+escapeHTML(result.clearedCityIds.join('、')||'无')+'</p></details>'
@@ -2225,7 +2292,11 @@ function organizeRules() {
   }
   const add=(id,html)=>{const body=document.createElement('div');body.innerHTML=html;if(/<b>置业扶持/.test(html))body.id='rules-anchor-support';if(/<b>(回合经营|每回合主动经营|主动经营)：/.test(html))body.id='rules-anchor-management';content[id].append(body);};
   add('turn','<p>个人回合是一次轮到本人行动；个人圈是本人实际完成起点结算到下一次起点结算；完整轮是该轮参与的存活玩家各完成个人回合，监狱和极地跳过也算。股票、拍卖和自救等待不提前推进完整轮。首圈购置限制要求所有存活玩家完成一次环球行程。</p>');
-  add('turn','<p><b>两种模式：</b>房主在开局前选择。普通模式以最后存活者获胜；快速模式从正式开局（包括初始选择）起计时30分钟，到时立即封盘。快速模式股票窗口60秒，转让确认及其他一般决定20秒，自救没有独立时限，初始同步选择及后续路线选择60秒；有限时决定不超过整局剩余时间，自救期间整局30分钟计时仍继续。提前出现最后存活者则提前结束。</p><p>快速封盘取消未成交的订单、购买、建设、拍卖和转让，不再执行未完成的掷骰或选择；已成交的操作保留。按原规则结清分红，按现金、地产、机场、股票及待结算收益，减抵押本金和累计利息后的净资产排名。相同净资产并列，破产玩家按实际出局顺序排在存活者之后。资产估值不是可支付现金。</p>');
+  const isS15Rule=game?.rules?.profileId==='speed_s15';
+  const modeRuleHtml=isS15Rule
+    ?'<p><b>极速试玩 15 分钟（S15）：</b>从正式开局起计时15分钟，到时立即封盘。租金按0/3/8/12分钟分档100%/110%/130%/150%（替代地区租金新闻），单层建房45%、远程125/150/175/200%，股票租金实分30%、银行追加15%、普通回购95%。个人决策窗口：掷骰前12秒、购地/机场/建房10秒、拍卖8秒、自救无独立时限。提前出现最后存活者则提前结束。</p>'
+    :'<p><b>两种模式：</b>房主在开局前选择。普通模式以最后存活者获胜；快速模式从正式开局（包括初始选择）起计时30分钟，到时立即封盘。快速模式股票窗口60秒，转让确认及其他一般决定20秒，自救没有独立时限，初始同步选择及后续路线选择60秒；有限时决定不超过整局剩余时间，自救期间整局30分钟计时仍继续。提前出现最后存活者则提前结束。</p>';
+  add('turn',modeRuleHtml+'<p>快速封盘取消未成交的订单、购买、建设、拍卖和转让，不再执行未完成的掷骰或选择；已成交的操作保留。按原规则结清分红，按现金、地产、机场、股票及待结算收益，减抵押本金和累计利息后的净资产排名。相同净资产并列，破产玩家按实际出局顺序排在存活者之后。资产估值不是可支付现金。</p>');
   add('bank','<p>购买城市或机场缺现金时可进入募资，按股数卖股、抵押或拆房凑足后手动确认购买；取消城市购买会拍卖，取消机场购买结束回合，已成交卖股的现金保留。筹资不重置倒计时。抵押利息按原座位轮转计算，和资讯完整轮次独立。</p>');
   if(game?.propertySupportRevision==='property-support-v2')add('property','<p><b>置业扶持 · 预算选购：</b>默认隐藏机制。购地解锁后，从未拥有城市者连续6个有效正常掷骰回合没有可负担机会，在下一次本人正常掷骰前私有弹窗提醒。整局一次，可用自己的现金原价选择一座或多座银行城市，总价不超过20,000，仍受现金及本圈剩余四城额度限制。允许混合组合，成功统一购买后剩余预算不结转。纽约与上海默认排除，只有其他城市全部当前有主后才开放未售纽约/上海。取消或缺条件保留资格，不新增倒计时，不耗主动经营次数；普通购地、拍卖或受让取得城市后资格永久结束。</p>');
   else if(game?.propertySupportRevision==='property-support-v1')add('property','<p><b>置业扶持：</b>购地解锁后，从未拥有城市者连续6个正常掷骰回合没有可负担购地机会，下次掷骰前可从最多3座低价银行城市中原价购买1座，整局一次。拒绝可负担机会归零；监狱掷骰、跳过和飞行不计。取消或缺现金、库存、圈额度保留资格；曾通过购买、拍卖或受让得到城市后永久失去资格。仍计入每圈4城额度，与主动经营次数独立。</p>');
@@ -2240,7 +2311,7 @@ function organizeRules() {
   add('stocks','<p><b>股票窗口时限：</b>普通与快速模式均为60秒；查看、调整草稿和转让编辑返回不补时。快速模式转让接收决定最多20秒，返回股票继续沿原窗口剩余预算；个人决定不超过整局剩余时间。</p>');
   add('connection',(game?.disconnectRevision==='disconnect-v1'?'<p>非当前决策者离线时在线玩家继续；轮到离线玩家最多等20秒且不超过原期限，随后保守托管：放弃经营并掷骰，放弃购买、建房、募资、飞行、股票和拍卖，拒绝转让；冻结不付费，监狱掷骰。持续离线后续普通决定直接默认；认证重连结束托管，同一决定反复断线不补时。同步机遇只替离线者选当前最左项，在线者仍保留60秒；已提交不重选。离线自救无限等待本人重连，全真人离线暂停个人决定和AI。</p>':'<p>任一存活玩家掉线会暂停对局和决定时钟；使用原身份重连恢复实际状态和剩余时间，不能刷新额度。新决定给完整时限，同一决定的无效操作和只读查询不延时。经营机遇共享60秒，超时选当时最左项；交易确认超时拒绝，股票超时结束窗口，飞行超时不飞，购买/建设超时放弃。</p><p>已经扣过的债务不重复扣款。自救补足现金后继续原流程，仍不足可继续处理资产或放弃；没有可变现资产时也等待本人主动放弃，不能因自救等待超时而破产。终局先结算待分红，再按实际总资产记录排名。</p>')+(game?.disconnectRevision==='disconnect-v1'?'<p>自救无独立时限，由本人凑够资金继续或主动放弃破产；已经扣过的债务不重复扣款。只读查看、重复请求和重连不刷新额度或原决定期限。</p>':''));
   add('connection','<p><b>电脑陪玩：</b>房主开局前可添加或移除电脑玩家，一个真人也能开始，房间合计最多4人。电脑使用标准经营策略，遵守相同费用和额度，只读取公开信息及本人的私人信息，约1秒后自动决策；股票改版新局支持按收益与现金储备评估议价，并可在非本人回合回复；旧局沿原交易行为。最后一个真人离线后电脑停止行动，重连后恢复；快速模式总时限继续。</p>');
-  if(quickGame())add('connection','<p><b>本局快速模式：</b>个人决定是否暂停按本局离线版本处理，整局30分钟时钟继续。全员离线也不延长总时限；重连查看已冻结结果。上面的总资产排名说明适用于普通模式，本局按扣除抵押债务后的净资产排名。</p>');
+  if(quickGame()){const qMins=game?.rules?.durationMs?Math.round(game.rules.durationMs/60000):30;add('connection','<p><b>本局'+(qMins===15?'极速试玩':'快速模式')+'：</b>个人决定是否暂停按本局离线版本处理，整局'+qMins+'分钟时钟继续。全员离线也不延长总时限；重连查看已冻结结果。上面的总资产排名说明适用于普通模式，本局按扣除抵押债务后的净资产排名。</p>');}
   if(context.modern){
     const catalog=game?.opportunityCatalog||Object.fromEntries((window.RULES_CATALOG?.opportunities||[]).map(o=>[o.id,o]));
     add('opportunities','<h4>十二项经营机遇</h4>'+Object.values(catalog).map(o=>'<article class="rules-opportunity"><h4>'+escapeHTML(o.name)+'</h4><p>'+escapeHTML(game?.routeRevision==='opportunity-routes-v1'?opportunityDescription(o.id):o.description)+'</p></article>').join(''));

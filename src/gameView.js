@@ -7,7 +7,8 @@ const routes=require('./opportunityRoutes');
 const rs=require('./rulesSnapshot');
 function snapshot(s,viewerId,clockView,context){
  const out={};
- const pubRules=rs.publicRules(s);
+ const elapsedMs=context?.timeContext?.mode==='quick'&&Number.isFinite(context.timeContext.elapsedMs)?context.timeContext.elapsedMs:null;
+ const pubRules=rs.publicRules(s,elapsedMs);
  if(pubRules)out.rules=pubRules;
  if(require('./turnExperience').enabled(s))out.turnExperienceRevision=s.turnExperienceRevision;
  if(require('./managementEconomyRules').enabled(s)){out.managementEconomyRevision=s.managementEconomyRevision;out.competition=require('./commercialCompetition').publicView(s);}
@@ -68,7 +69,7 @@ function snapshot(s,viewerId,clockView,context){
   }
   for(const [id,c]of Object.entries(s.cities)){
    if(c.ownerId===player.id&&c.mortgaged)out.self.quotes.redeem[id]=require('./mortgageRedemption').quote(s,player.id,id);
-   out.self.quotes.rent[id]=econ.quoteRent(s,{playerId:player.id,cityId:id});
+   out.self.quotes.rent[id]=econ.quoteRent(s,{playerId:player.id,cityId:id,elapsedMs});
    if(c.ownerId===player.id){
     out.self.quotes.build[id]=econ.quoteBuild(s,{playerId:player.id,cityId:id});
     out.self.quotes.demolish[id]=econ.quoteDemolition(s,{playerId:player.id,cityId:id});

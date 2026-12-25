@@ -142,12 +142,39 @@ function applySettlement(s,q,events){
  }
  if(q.roundRent!==undefined)s.stocks[q.cityId].roundRent+=q.roundRent;
  s.settlementSeq=(s.settlementSeq||0)+1;
- if(q.competition)require('./commercialCompetition').commitRent(s,q.competition,s.gameId+':money:'+s.settlementSeq);
+ const settlementId=s.gameId+':money:'+s.settlementSeq;
+ const ledgerEntries=[];
+ function pushEntry(type,from,to,amount,assetId){
+  if(!Number.isSafeInteger(amount)||amount<=0)return;
+  const subSeq=ledgerEntries.length;
+  ledgerEntries.push({gameId:s.gameId,settlementSeq:s.settlementSeq,subSeq,eventId:settlementId+':sub:'+subSeq,type,from,to,amount,assetId:assetId||null,ruleDigest:q.ruleDigest||null,phase:q.rulePhase||s.phase});
+ }
+ if(q.kind==='city_rent'){
+  const ownerId=s.cities[q.cityId].ownerId;
+  if(q.stockDividends){
+   pushEntry('rent_retained',p.id,ownerId,q.ownerRentalIncome,q.cityId);
+   pushEntry('rent_bank_supplement','bank',p.id,q.bankSupplement||0,q.cityId);
+   for(const d of q.stockDividends){
+    pushEntry('stock_rental_dividend',p.id,d.playerId,d.rental,q.cityId);
+    pushEntry('stock_bank_bonus','bank',d.playerId,d.bank,q.cityId);
+    pushEntry('stock_h4_bonus','bank',d.playerId,d.extra,q.cityId);
+   }
+  }else{
+   pushEntry('rent_to_owner',p.id,ownerId,Math.max(0,q.income-(q.fundDeltas[q.cityId]||0)),q.cityId);
+   pushEntry('rent_to_fund',p.id,'bank',q.fundDeltas[q.cityId]||0,q.cityId);
+   pushEntry('rent_bank_supplement','bank',p.id,q.bankSupplement||0,q.cityId);
+  }
+ }else if(q.kind==='build'||q.kind==='flight'){
+  pushEntry(q.kind,p.id,'bank',Math.max(0,q.finalAmount),q.cityId||q.target);
+ }else if(q.kind==='demolish'){
+  pushEntry('demolish','bank',p.id,Math.abs(q.finalAmount),q.cityId);
+ }
+ if(q.competition)require('./commercialCompetition').commitRent(s,q.competition,settlementId);
  const label={build:'建房',demolish:'拆房返还',city_rent:'城市租金',flight:'机票'};
  let text=p.name+' '+label[q.kind]+' '+Math.abs(q.finalAmount)+(q.effects.length?'（'+q.effects.map(e=>e.name+' '+e.amount).join('，')+'）':'');
  if(q.kind==='city_rent'){const owner=getPlayer(s,s.cities[q.cityId].ownerId);text=p.name+' 向 '+owner.name+' 支付 '+q.cityId+' 租金：标准 '+q.baseAmount+'，资讯后 '+q.income+'，实际支付 '+q.finalAmount+'，银行补足 '+q.bankSupplement+'，城主现金 '+(q.income-q.fundDeltas[q.cityId])+'，待分红 '+q.fundDeltas[q.cityId]+(q.effects.length?'（'+q.effects.map(e=>e.name+' '+e.amount).join('，')+'）':'');}
- if(q.stockDividends){text=p.name+' 支付 '+q.cityId+' 租金 '+q.finalAmount+'，经营收入 '+q.income+'，城主租金留存 '+q.ownerRentalIncome+'，股息即时到账';require('./stockInvestment').rentCommit(s,q,events,s.gameId+':money:'+s.settlementSeq);}
- events.push({type:q.kind==='city_rent'?'rent':q.kind,kind:q.kind,settlementId:s.gameId+':money:'+s.settlementSeq,playerId:p.id,cityId:q.cityId,...(q.kind==='build'?{managementKind:q.managementMode==='active'||q.managementMode==='remote'?'remote_build':'normal_build',levelBefore:s.cities[q.cityId].houseLevel-1,levelAfter:s.cities[q.cityId].houseLevel}:{}),...(q.kind==='city_rent'?{ownerId:s.cities[q.cityId].ownerId}:{}),baseAmount:q.baseAmount,finalAmount:q.finalAmount,effects:q.effects,bankSupplement:q.bankSupplement||0,...(q.competition?{competition:{...q.competition}}:{}),cashDeltas:{...q.cashDeltas},fundDeltas:{...q.fundDeltas},text});
+ if(q.stockDividends){text=p.name+' 支付 '+q.cityId+' 租金 '+q.finalAmount+'，经营收入 '+q.income+'，城主租金留存 '+q.ownerRentalIncome+'，股息即时到账';require('./stockInvestment').rentCommit(s,q,events,settlementId);}
+ events.push({type:q.kind==='city_rent'?'rent':q.kind,kind:q.kind,settlementId,playerId:p.id,cityId:q.cityId,...(q.kind==='build'?{managementKind:q.managementMode==='active'||q.managementMode==='remote'?'remote_build':'normal_build',levelBefore:s.cities[q.cityId].houseLevel-1,levelAfter:s.cities[q.cityId].houseLevel}:{}),...(q.kind==='city_rent'?{ownerId:s.cities[q.cityId].ownerId}:{}),baseAmount:q.baseAmount,finalAmount:q.finalAmount,effects:q.effects,bankSupplement:q.bankSupplement||0,...(q.competition?{competition:{...q.competition}}:{}),cashDeltas:{...q.cashDeltas},fundDeltas:{...q.fundDeltas},ledgerEntries,text});
  require('./businessMissions').observe(s,p,q,events);
  if(q.kind==='city_rent')require('./activeManagement').rentCompleted(s,q,s.gameId+':money:'+s.settlementSeq,events);
  if(require('./stockInvestment').enabled(s))require('./stockInvestment').refreshAll(s);

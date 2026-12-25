@@ -19,16 +19,17 @@ function auditLedger(beforeBalances, afterBalances, entries) {
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     if (!e || typeof e !== 'object') { errors.push(`分录[${i}]无效`); continue; }
+    const ctx = [e.gameId ? `game=${e.gameId}` : '', e.actionId ? `action=${e.actionId}` : '', e.eventId ? `event=${e.eventId}` : ''].filter(Boolean).join(' ');
     if (e.eventId) {
-      if (seenEventIds.has(e.eventId)) errors.push(`重复分录 eventId=${e.eventId}`);
+      if (seenEventIds.has(e.eventId)) errors.push(`重复分录 ${ctx || 'eventId=' + e.eventId}`);
       seenEventIds.add(e.eventId);
     }
     if (!Number.isSafeInteger(e.amount) || e.amount < 0) {
-      errors.push(`分录[${i}]金额必须是非负整数: ${e.amount}`);
+      errors.push(`分录[${i}]${ctx ? ' ' + ctx : ''} 金额必须是非负整数: ${e.amount}`);
       continue;
     }
     if (typeof e.from !== 'string' || !e.from || typeof e.to !== 'string' || !e.to) {
-      errors.push(`分录[${i}]缺少付款方或收款方`);
+      errors.push(`分录[${i}]${ctx ? ' ' + ctx : ''} 缺少付款方或收款方`);
       continue;
     }
     if (e.from === 'bank') bankOutflow.total += e.amount;

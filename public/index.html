@@ -105,9 +105,12 @@
           <label class="mode-card"><input type="radio" name="gameModeCard" value="normal" disabled /><span><strong>普通模式</strong><small>完整经营 · 无整局时限</small><small>最后存活者获胜</small></span></label>
           <label class="mode-card"><input type="radio" name="gameModeCard" value="quick" disabled /><span><strong>快速模式</strong><small>30分钟 · 到时封盘</small><small>结清分红，按净资产排名</small></span></label>
         </div>
+        <div id="v3ProfileCards" class="mode-cards hidden" role="radiogroup" aria-label="V3规则档案"></div>
         <p id="modeDescription" class="hint">普通模式：最后存活者获胜。</p>
+        <p id="readyStatus" class="hint hidden" role="status"></p>
       </div>
       <div class="bot-controls"><button id="btnAddBot" class="secondary block" disabled>添加电脑玩家</button><p class="hint">一个人也能玩：添加电脑玩家后开始，最多4人。</p></div>
+      <button id="btnReady" class="primary block hidden" type="button">准备</button>
       <button id="btnStart" class="primary block" disabled>开始游戏</button>
       <button id="btnLeave" class="secondary block">退出房间</button>
       <p id="roomHint" class="hint center"></p>

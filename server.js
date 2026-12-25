@@ -137,7 +137,7 @@ function roomStatePayload(room) {
   return {
     roomCode: room.code,
     hostId: room.hostId,
-    players: room.players.map((p) => ({ id: p.id, name: p.name, seat: p.seat, connected: p.connected, kind:p.kind||'human', readyRevision: p.readyRevision ?? 0 })),
+    players: room.players.map((p) => ({ id: p.id, name: p.name, seat: p.seat, connected: p.connected, kind:p.kind||'human', isHost: p.socketId === room.hostId, readyRevision: p.readyRevision ?? 0 })),
     started: !!room.state,
     gameMode: room.gameMode || 'normal',
     profileId: room.profileId || null,
@@ -148,7 +148,11 @@ function roomStatePayload(room) {
 }
 
 function emitRoom(room) {
-  io.to(`room:${room.code}`).emit('roomState', roomStatePayload(room));
+  const base = roomStatePayload(room);
+  for (const rp of room.players) {
+    const sock = io.sockets.sockets.get(rp.socketId);
+    if (sock) sock.emit('roomState', { ...base, myPlayerId: rp.id });
+  }
 }
 
 function emitGame(room, newDecision = false) {
@@ -162,13 +166,18 @@ function emitGame(room, newDecision = false) {
   disconnectPolicy.sync(room,runAction,defaultAction);
   const thinking=botScheduler.sync(room,runBotDecision)||[];
   const experience=require('./src/turnExperience').update(room);
-  const evs = (room.lastEvents || []).map((e, i) => Object.assign({}, e, { id: (room.lastEventBase || 0) + i }));
+  const evs = (room.lastEvents || []).map((e, i) => {
+    const pub = Object.assign({}, e, { id: (room.lastEventBase || 0) + i });
+    delete pub.ledgerEntries;
+    return pub;
+  });
+  const qtForView = routes.enabled(room.state)&&room.state.gameMode==='quick' ? routeTime(room) : null;
   // 事件全局可见：每个客户端收到完整事件记录
   for (const rp of room.players) {
     const sock = io.sockets.sockets.get(rp.socketId);
     if (!sock) continue;
-    const base = snapshot(room.state, rp.id, room.actionClock.view(room.state.gameId), {experience});
-    if(routes.enabled(room.state)&&room.state.gameMode==='quick')base.quickTime=routeTime(room);
+    const base = snapshot(room.state, rp.id, room.actionClock.view(room.state.gameId), {experience, timeContext: qtForView});
+    if(qtForView)base.quickTime=qtForView;
     for (const gp of base.players) gp.connected = room.players.find(p=>p.id===gp.id)?.connected !== false;
     for(const gp of base.players)gp.kind=room.players.find(p=>p.id===gp.id)?.kind||'human';
     sock.emit('gameState', Object.assign({}, base, { events: evs,botThinking:thinking,...(disconnectPolicy.enabled(room.state)?{connectionStatus:disconnectPolicy.view(room)}:{}) }));
@@ -415,13 +424,14 @@ function advanceRouteTime(room) {
 }
 
 function runBotDecision(room,id){
-  const view=snapshot(room.state,id,room.actionClock.view(room.state.gameId));
+  const qt=routes.enabled(room.state)&&room.state.gameMode==='quick'?routeTime(room):null;
+  const view=snapshot(room.state,id,room.actionClock.view(room.state.gameId),{timeContext:qt});
   let memory=room.botMemory.get(id);
   if(memory?.gameId!==view.gameId)memory={gameId:view.gameId,saleAttempts:[]};
   if(memory.decisionId!==view.decision.decisionId){memory.decisionId=view.decision.decisionId;memory.steps=0;memory.failures=0;}
   let action;
   try {
-    if (routes.enabled(room.state) && room.state.gameMode==='quick') view.quickTime=routeTime(room);
+    if (qt) view.quickTime=qt;
     action=memory.failures?botPolicy.fallback(view,memory):botPolicy.choose(view,memory);
   }
   catch(err){console.error('[bot-policy]',id,err);action=botPolicy.fallback(view,memory);}
@@ -523,7 +533,7 @@ function runAction(room, socket, rawAction, source = 'player', offlineActorId = 
     return { ok: false, error };
   }
   try {
-    if(closeRouteDeadline(room,routeTime(room)))return {ok:false,code:'OVER',error:'总时限已到，未提交的选择已取消'};
+    if(afterState.status!=='over'&&closeRouteDeadline(room,routeTime(room)))return {ok:false,code:'OVER',error:'总时限已到，未提交的选择已取消'};
   } catch(err) { return {ok:false,code:'TIME',error:err.message}; }
   if(source==='player' && routes.enabled(room.state) && room.state.phase==='route_choose' && room.actionClock.expired()){
     runAction(room,null,defaultAction(room,'route_choose'),'timeout');

@@ -1,6 +1,6 @@
 'use strict';
 const economy=require('./economy');
-function previewOwnerCashflow(s,playerId,cityId){
+function previewOwnerCashflow(s,playerId,cityId,elapsedMs=null){
  const c=s.cities[cityId],tenant=s.players.find(p=>p.alive&&p.id!==playerId);
  if(!c||c.ownerId!==playerId||!tenant)return null;
  const branches=[false,true].map(withBonus=>{
@@ -8,7 +8,7 @@ function previewOwnerCashflow(s,playerId,cityId){
   if(withBonus)copy.commercialCompetition.advantages.push({advantageId:'preview',playerId,cityId,listingEpoch:copy.stocks[cityId].listingEpoch,ownershipEpoch:copy.cities[cityId].ownershipEpoch,startsRound:copy.roundFlow.index,expiresAfterRound:copy.roundFlow.index+3,remainingHits:2,endedReason:null});
   const totals={retained:0,rentalDividend:0,bankDividend:0,perkBonus:0},out=[];
   for(let i=0;i<2;i++){
-   const q=economy.quoteRent(copy,{playerId:tenant.id,cityId}),d=q.stockDividends.find(d=>d.playerId===playerId);
+   const q=economy.quoteRent(copy,{playerId:tenant.id,cityId,elapsedMs}),d=q.stockDividends.find(d=>d.playerId===playerId);
    totals.retained+=q.ownerRentalIncome;totals.rentalDividend+=d?.rental||0;totals.bankDividend+=d?.bank||0;totals.perkBonus+=d?.extra||0;
    // Only the cloned H4 usage changes; real state, quotes and random source stay untouched.
    if(d?.extra)require('./opportunities').consume(copy.players.find(p=>p.id===playerId),'H4',d.extra);

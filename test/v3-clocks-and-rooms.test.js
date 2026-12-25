@@ -141,8 +141,10 @@ test('A01: feature flags, ready reset, rulesProtocol gate, and 3 parallel rooms 
     assert.equal((await emitAck(hQB, 'startGame', { profileId: 'quick_qb', settingsRevision: setQB.settingsRevision })).ok, true);
 
     const rS = await emitAck(hS, 'createRoom', { name: '房主S' });
+    process.env.V3_SPEED_S15_ROOMS = rS.roomCode;
     await emitAck(gS, 'joinRoom', { roomCode: rS.roomCode, name: '房客S' });
     const setS = await emitAck(hS, 'setRoomMode', { profileId: 'speed_s15', gameMode: 'quick' });
+    assert.equal(setS.ok, true, setS.error);
     await emitAck(gS, 'setRoomReady', { settingsRevision: setS.settingsRevision, ready: true });
     assert.equal((await emitAck(hS, 'startGame', { profileId: 'speed_s15', settingsRevision: setS.settingsRevision })).ok, true);
 

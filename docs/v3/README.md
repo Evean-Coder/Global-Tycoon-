@@ -1,5 +1,7 @@
 # 环球大亨 V3.0 现行设计与改进方案
 
+> 第一阶段实施请以 [正式开发规格说明书](development-spec.md) 为准。[补验提示词 V01–V07](verification-prompts.md) 接续原 P0–P5。下文保留 1.2 候选方案和历史试验口径。
+
 设计汇总 1.2 · 以仓库 81537a2 中的白皮书 1.1 为基础，加入 15 分钟极速提案。这里的版本号指文档。本文不代表已部署规则。
 
 [待调研问题与真人试玩](research.md) ｜ [交给其他 AI 的实验提示词](experiments.md) ｜ [白皮书 1.1](whitepaper.md) ｜ [经营结算细则](operations.md) ｜ [新手教学](onboarding.md)
